@@ -1,6 +1,13 @@
 const std = @import("std");
 const style_mod = @import("style.zig");
+const callback_mod = @import("callback.zig");
 pub const style = style_mod;
+
+/// Zero-allocation event callback (WP 2.6): `Callback(T).init(ctx, f).call(x)`.
+pub const Callback = callback_mod.Callback;
+pub const invokeVoid = callback_mod.invokeVoid;
+pub const Slot = callback_mod.Slot;
+pub const Handler = callback_mod.Handler;
 
 pub const Color = style_mod.Color;
 pub const Padding = style_mod.Spacing;
@@ -32,6 +39,143 @@ pub const TextareaOptions = struct {
 };
 
 pub const CheckboxOptions = struct {
+    id_extra: ?usize = null,
+};
+
+// Typed props (WP 2.5, third slice). Components without slots or events take a
+// concrete struct; codegen still emits `.{...}` and Zig infers the type from
+// the parameter. Unknown fields are now compile errors at the call site.
+pub const BadgeProps = struct {
+    text: []const u8 = "",
+    color: []const u8 = "",
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const BreadcrumbProps = struct {
+    path: []const u8,
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const CaptionProps = struct {
+    text: []const u8 = "",
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const DividerProps = struct {
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const HeadingProps = struct {
+    text: []const u8 = "",
+    size: u32 = 2,
+    color: Color = Color.black,
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const InputProps = struct {
+    buffer: []u8,
+    placeholder: ?[]const u8 = null,
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const LabelProps = struct {
+    text: []const u8 = "",
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const LinkProps = struct {
+    text: []const u8 = "",
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const PaginationProps = struct {
+    total: usize,
+    selected: *usize,
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const ProgressProps = struct {
+    value: f32,
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const SkeletonProps = struct {
+    width: f32 = 200,
+    height: f32 = 16,
+    radius: f32 = 4,
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const TextareaProps = struct {
+    buffer: []u8,
+    placeholder: ?[]const u8 = null,
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const CheckboxProps = struct {
+    text: []const u8 = "",
+    checked: *bool,
+    id_extra: ?usize = null,
+    on_change: Handler = .{},
+};
+
+pub const SliderProps = struct {
+    value: *f32,
+    id_extra: ?usize = null,
+    on_change: Handler = .{},
+};
+
+pub const SwitchProps = struct {
+    text: []const u8 = "",
+    checked: *bool,
+    id_extra: ?usize = null,
+    on_change: Handler = .{},
+};
+
+pub const CardProps = struct {
+    content: Slot = .{},
+    header: Slot = .{},
+    body: Slot = .{},
+    footer: Slot = .{},
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const SectionProps = struct {
+    title: []const u8 = "",
+    content: Slot = .{},
+    header: Slot = .{},
+    body: Slot = .{},
+    footer: Slot = .{},
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const TabsProps = struct {
+    labels: []const u8 = "",
+    selected: *usize,
+    content: Slot = .{},
+    class: ?[]const u8 = null,
+    id_extra: ?usize = null,
+};
+
+pub const AlertProps = struct {
+    variant: []const u8 = "info",
+    title: []const u8 = "",
+    text: []const u8 = "",
+    class: ?[]const u8 = null,
     id_extra: ?usize = null,
 };
 
@@ -73,17 +217,16 @@ pub inline fn Button(self: anytype, ui: anytype, c: anytype, props: anytype) voi
         if (overrides.background) |bg| opts.color_fill = bg;
         if (overrides.foreground) |fg| opts.color_text = fg;
     }
-    const clicked = ui.button(c, props.text, opts);
+    const text: []const u8 = if (@hasField(@TypeOf(props), "text")) props.text else "";
+    const clicked = ui.button(c, text, opts);
     if (clicked) {
-        if (@hasField(@TypeOf(props), "on_click")) {
-            invokeHandler(props.on_click, self);
-        }
+        if (@hasField(@TypeOf(props), "on_click")) invokeHandler(props.on_click, self);
     }
 }
 
-pub inline fn Badge(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Badge(self: anytype, ui: anytype, c: anytype, props: BadgeProps) void {
     _ = self;
-    const color: []const u8 = if (@hasField(@TypeOf(props), "color")) props.color else "";
+    const color = props.color;
     const text_color: Color = if (std.mem.eql(u8, color, "red"))
         .{ .r = 239, .g = 68, .b = 68 }
     else if (std.mem.eql(u8, color, "green"))
@@ -97,12 +240,12 @@ pub inline fn Badge(self: anytype, ui: anytype, c: anytype, props: anytype) void
         .font_size = 14,
         .padding = .{ .x = 8, .y = 4, .w = 8, .h = 4 },
     };
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
+    opts.id_extra = props.id_extra;
     ui.text(c, props.text, opts);
 }
 
-pub inline fn Card(self: anytype, ui: anytype, c: anytype, props: anytype) void {
-    const card_id: ?usize = if (@hasField(@TypeOf(props), "id_extra")) @as(?usize, props.id_extra) else null;
+pub inline fn Card(self: anytype, ui: anytype, c: anytype, props: CardProps) void {
+    const card_id = props.id_extra;
     var b = ui.column(c, .{
         .padding = .{ .x = 12, .y = 12, .w = 12, .h = 12 },
         .radius = 8,
@@ -112,9 +255,9 @@ pub inline fn Card(self: anytype, ui: anytype, c: anytype, props: anytype) void 
     callComponentFns(self, ui, c, props);
 }
 
-pub inline fn Heading(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Heading(self: anytype, ui: anytype, c: anytype, props: HeadingProps) void {
     _ = self;
-    const size_u32: u32 = if (@hasField(@TypeOf(props), "size")) props.size else 2;
+    const size_u32 = props.size;
     const font_size: f32 = switch (size_u32) {
         1 => 24,
         2 => 20,
@@ -124,15 +267,14 @@ pub inline fn Heading(self: anytype, ui: anytype, c: anytype, props: anytype) vo
         else => 12,
     };
     var opts = TextOptions{
-        .color_text = Color.black,
+        .color_text = props.color,
         .font_size = font_size,
         .font_weight = 700,
         .padding = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
     };
-    if (@hasField(@TypeOf(props), "color")) opts.color_text = props.color;
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
-    if (@hasField(@TypeOf(props), "class")) {
-        const overrides = comptime (style_mod.parseClasses(props.class) catch @compileError("zsx: unknown class"));
+    opts.id_extra = props.id_extra;
+    if (props.class) |cls| {
+        const overrides = comptime (style_mod.parseClasses(cls) catch @compileError("zsx: unknown class"));
         if (overrides.foreground) |fg| opts.color_text = fg;
         if (overrides.font_size) |fs| opts.font_size = fs;
         if (overrides.font_weight) |fw| opts.font_weight = switch (fw) {
@@ -144,37 +286,37 @@ pub inline fn Heading(self: anytype, ui: anytype, c: anytype, props: anytype) vo
     ui.text(c, props.text, opts);
 }
 
-pub inline fn Caption(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Caption(self: anytype, ui: anytype, c: anytype, props: CaptionProps) void {
     _ = self;
     var opts = TextOptions{
         .color_text = .{ .r = 107, .g = 114, .b = 128 },
         .font_size = 12,
         .padding = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
     };
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
+    opts.id_extra = props.id_extra;
     ui.text(c, props.text, opts);
 }
 
-pub inline fn Link(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Link(self: anytype, ui: anytype, c: anytype, props: LinkProps) void {
     _ = self;
     var opts = TextOptions{
         .color_text = .{ .r = 59, .g = 130, .b = 246 },
         .font_size = 14,
         .padding = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
     };
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
+    opts.id_extra = props.id_extra;
     ui.text(c, props.text, opts);
 }
 
-pub inline fn Section(self: anytype, ui: anytype, c: anytype, props: anytype) void {
-    const section_id: ?usize = if (@hasField(@TypeOf(props), "id_extra")) @as(?usize, props.id_extra) else null;
+pub inline fn Section(self: anytype, ui: anytype, c: anytype, props: SectionProps) void {
+    const section_id = props.id_extra;
     var box = ui.column(c, .{
         .padding = .{ .x = 12, .y = 12, .w = 12, .h = 12 },
         .gap = 8,
         .id_extra = section_id,
     });
     defer box.end();
-    const title: []const u8 = if (@hasField(@TypeOf(props), "title")) props.title else "";
+    const title = props.title;
     if (title.len > 0) {
         // Inline Heading call — passing self to Heading makes Zig unify
         // self's type across two anytype calls, which can infer **Ctx.
@@ -184,54 +326,48 @@ pub inline fn Section(self: anytype, ui: anytype, c: anytype, props: anytype) vo
             .font_weight = 700,
             .padding = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
         };
-        if (@hasField(@TypeOf(props), "id_extra")) h_opts.id_extra = props.id_extra;
+        h_opts.id_extra = props.id_extra;
         ui.text(c, title, h_opts);
     }
     callComponentFns(self, ui, c, props);
 }
 
-pub inline fn Input(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Input(self: anytype, ui: anytype, c: anytype, props: InputProps) void {
     _ = self;
-    var opts = InputOptions{};
-    if (@hasField(@TypeOf(props), "placeholder")) opts.placeholder = props.placeholder;
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
+    const opts = InputOptions{ .placeholder = props.placeholder, .id_extra = props.id_extra };
     const buf: []u8 = props.buffer;
     ui.textEntry(c, buf, opts);
 }
 
-pub inline fn Textarea(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Textarea(self: anytype, ui: anytype, c: anytype, props: TextareaProps) void {
     _ = self;
-    var opts = TextareaOptions{};
-    if (@hasField(@TypeOf(props), "placeholder")) opts.placeholder = props.placeholder;
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
+    const opts = TextareaOptions{ .placeholder = props.placeholder, .id_extra = props.id_extra };
     const buf: []u8 = props.buffer;
     ui.textArea(c, buf, opts);
 }
 
-/// Checkbox + label. Value is `*bool` on the context.
-pub inline fn Checkbox(self: anytype, ui: anytype, c: anytype, props: anytype) void {
-    _ = self;
-    var opts = CheckboxOptions{};
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
-    const val: *bool = props.checked;
-    _ = ui.checkbox(c, props.text, val, opts);
+/// Checkbox + label. Value is `*bool` on the context. `on:change={…}` fires
+/// when the adapter reports a state change (WP 2.6: events beyond click).
+pub inline fn Checkbox(self: anytype, ui: anytype, c: anytype, props: CheckboxProps) void {
+    const opts = CheckboxOptions{ .id_extra = props.id_extra };
+    const changed = ui.checkbox(c, props.text, props.checked, opts);
+    if (changed) invokeHandler(props.on_change, self);
 }
 
-pub inline fn Progress(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Progress(self: anytype, ui: anytype, c: anytype, props: ProgressProps) void {
     _ = self;
     ui.progress(c, props.value, .{});
 }
 
-pub inline fn Divider(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Divider(self: anytype, ui: anytype, c: anytype, props: DividerProps) void {
     _ = self;
     _ = props;
     ui.divider(c, .{});
 }
 
-pub inline fn Slider(self: anytype, ui: anytype, c: anytype, props: anytype) void {
-    _ = self;
-    const value: *f32 = props.value;
-    _ = ui.slider(c, value, .{});
+pub inline fn Slider(self: anytype, ui: anytype, c: anytype, props: SliderProps) void {
+    const changed = ui.slider(c, props.value, .{});
+    if (changed) invokeHandler(props.on_change, self);
 }
 
 pub const SwitchOptions = struct {
@@ -245,22 +381,20 @@ pub const SkeletonOptions = struct {
     id_extra: ?usize = null,
 };
 
-pub inline fn Switch(self: anytype, ui: anytype, c: anytype, props: anytype) void {
-    _ = self;
-    var opts = SwitchOptions{};
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
-    const val: *bool = props.checked;
-    const label: []const u8 = if (@hasField(@TypeOf(props), "text")) props.text else "";
-    _ = ui.toggle(c, label, val, opts);
+pub inline fn Switch(self: anytype, ui: anytype, c: anytype, props: SwitchProps) void {
+    const opts = SwitchOptions{ .id_extra = props.id_extra };
+    const changed = ui.toggle(c, props.text, props.checked, opts);
+    if (changed) invokeHandler(props.on_change, self);
 }
 
-pub inline fn Skeleton(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Skeleton(self: anytype, ui: anytype, c: anytype, props: SkeletonProps) void {
     _ = self;
-    var opts = SkeletonOptions{};
-    if (@hasField(@TypeOf(props), "width")) opts.width = props.width;
-    if (@hasField(@TypeOf(props), "height")) opts.height = props.height;
-    if (@hasField(@TypeOf(props), "radius")) opts.radius = props.radius;
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
+    const opts = SkeletonOptions{
+        .width = props.width,
+        .height = props.height,
+        .radius = props.radius,
+        .id_extra = props.id_extra,
+    };
     ui.skeleton(c, opts);
 }
 
@@ -273,16 +407,32 @@ pub inline fn Skeleton(self: anytype, ui: anytype, c: anytype, props: anytype) v
 /// locals are plain `fn(ctx)` values; expressions that capture a loop binding
 /// are structs with a `call(ctx)` method (WP 2.6).
 pub inline fn invokeHandler(f: anytype, self: anytype) void {
-    if (comptime @typeInfo(@TypeOf(f)) == .@"struct") {
-        f.call(self);
+    const T = @TypeOf(f);
+    if (comptime T == Handler) {
+        f.invoke();
+    } else if (comptime @typeInfo(T) == .@"struct") {
+        if (comptime @hasField(T, "invoke_fn")) {
+            const h = Handler{ .context = f.context, .invoke_fn = f.invoke_fn };
+            h.invoke();
+        } else {
+            f.call(self);
+        }
     } else {
         f(self);
     }
 }
 
 pub inline fn invokeSlot(f: anytype, ui: anytype, c: anytype, self: anytype) void {
-    if (comptime @typeInfo(@TypeOf(f)) == .@"struct") {
-        f.call(ui, c, self);
+    const T = @TypeOf(f);
+    if (comptime T == Slot) {
+        f.invoke(ui, c, self);
+    } else if (comptime @typeInfo(T) == .@"struct") {
+        if (comptime @hasField(T, "invoke_fn")) {
+            const s = Slot{ .context = f.context, .invoke_fn = f.invoke_fn };
+            s.invoke(ui, c, self);
+        } else {
+            f.call(ui, c, self);
+        }
     } else {
         f(ui, c, self);
     }
@@ -308,7 +458,7 @@ inline fn callComponentFns(self: anytype, ui: anytype, c: anytype, props: anytyp
 // ─────────────────────────────────────────────────────────────
 
 /// Form label — bold small-caps text styled for field headings.
-pub inline fn Label(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Label(self: anytype, ui: anytype, c: anytype, props: LabelProps) void {
     _ = self;
     var opts = TextOptions{
         .color_text = Color{ .r = 17, .g = 24, .b = 39 },
@@ -316,14 +466,14 @@ pub inline fn Label(self: anytype, ui: anytype, c: anytype, props: anytype) void
         .font_weight = 600,
         .padding = .{ .x = 0, .y = 0, .w = 0, .h = 0 },
     };
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
+    opts.id_extra = props.id_extra;
     ui.text(c, props.text, opts);
 }
 
 /// Alert block — colored border + title + text. Variants: info, success, warning, error.
-pub inline fn Alert(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Alert(self: anytype, ui: anytype, c: anytype, props: AlertProps) void {
     _ = self;
-    const variant: []const u8 = if (@hasField(@TypeOf(props), "variant")) props.variant else "info";
+    const variant = props.variant;
     const border: Color = if (std.mem.eql(u8, variant, "error"))
         Color{ .r = 239, .g = 68, .b = 68 }
     else if (std.mem.eql(u8, variant, "warning"))
@@ -333,7 +483,7 @@ pub inline fn Alert(self: anytype, ui: anytype, c: anytype, props: anytype) void
     else
         Color{ .r = 59, .g = 130, .b = 246 };
 
-    const alert_id: ?usize = if (@hasField(@TypeOf(props), "id_extra")) @as(?usize, props.id_extra) else null;
+    const alert_id = props.id_extra;
     var box = ui.column(c, .{
         .padding = .{ .x = 12, .y = 8, .w = 12, .h = 8 },
         .radius = 6,
@@ -341,7 +491,7 @@ pub inline fn Alert(self: anytype, ui: anytype, c: anytype, props: anytype) void
     });
     defer box.end();
 
-    if (@hasField(@TypeOf(props), "title")) {
+    if (props.title.len != 0) {
         ui.text(c, props.title, .{
             .color_text = border,
             .font_size = 14,
@@ -350,7 +500,7 @@ pub inline fn Alert(self: anytype, ui: anytype, c: anytype, props: anytype) void
             .id_extra = if (alert_id) |id| id + 1 else null,
         });
     }
-    if (@hasField(@TypeOf(props), "text") and props.text.len > 0) {
+    if (props.text.len > 0) {
         ui.text(c, props.text, .{
             .color_text = Color{ .r = 17, .g = 24, .b = 39 },
             .font_size = 14,
@@ -362,10 +512,10 @@ pub inline fn Alert(self: anytype, ui: anytype, c: anytype, props: anytype) void
 
 /// Breadcrumb navigation — "Home / Users / Alice" rendered as path.
 /// Takes a slash-separated string in `path`.
-pub inline fn Breadcrumb(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Breadcrumb(self: anytype, ui: anytype, c: anytype, props: BreadcrumbProps) void {
     _ = self;
     const path: []const u8 = props.path;
-    const base_id: usize = if (@hasField(@TypeOf(props), "id_extra")) props.id_extra else 0;
+    const base_id: usize = props.id_extra orelse 0;
 
     var b = ui.row(c, .{
         .gap = 4,
@@ -397,10 +547,10 @@ pub inline fn Breadcrumb(self: anytype, ui: anytype, c: anytype, props: anytype)
 
 /// Tabs — labels is a comma-separated string, selected is a `*usize`.
 /// Content is the `.content` fn field (emitted by the generator when the tag has children).
-pub inline fn Tabs(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Tabs(self: anytype, ui: anytype, c: anytype, props: TabsProps) void {
     const labels_str: []const u8 = props.labels;
     const selected: *usize = props.selected;
-    const base_id: usize = if (@hasField(@TypeOf(props), "id_extra")) props.id_extra else 0;
+    const base_id: usize = props.id_extra orelse 0;
 
     var b = ui.row(c, .{
         .gap = 2,
@@ -432,27 +582,15 @@ pub inline fn Tabs(self: anytype, ui: anytype, c: anytype, props: anytype) void 
         if (clicked) selected.* = idx;
     }
 
-    // Render content if the generator passed a .content fn field.
-    const SelfT = @TypeOf(self);
-    const is_double_ptr = @typeInfo(SelfT) == .pointer and @typeInfo(@typeInfo(SelfT).pointer.child) == .pointer;
-    inline for ([_][]const u8{"content"}) |slot_name| {
-        if (comptime @hasField(@TypeOf(props), slot_name)) {
-            const f = @field(props, slot_name);
-            if (comptime is_double_ptr) {
-                invokeSlot(f, ui, c, self.*);
-            } else {
-                invokeSlot(f, ui, c, self);
-            }
-        }
-    }
+    invokeSlot(props.content, ui, c, self);
 }
 
 /// Pagination — "‹ 1 2 3 4 5 ›". total is count, selected is a `*usize` (0-indexed).
-pub inline fn Pagination(self: anytype, ui: anytype, c: anytype, props: anytype) void {
+pub inline fn Pagination(self: anytype, ui: anytype, c: anytype, props: PaginationProps) void {
     _ = self;
     const total: usize = props.total;
     const selected: *usize = props.selected;
-    const base_id: usize = if (@hasField(@TypeOf(props), "id_extra")) props.id_extra else 0;
+    const base_id: usize = props.id_extra orelse 0;
 
     var b = ui.row(c, .{
         .gap = 4,
