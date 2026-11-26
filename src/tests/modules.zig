@@ -69,3 +69,12 @@ test {
 test {
     _ = @import("extended_styles_demo");
 }
+
+test {
+    _ = @import("change_event_demo");
+}
+
+test {
+    _ = @import("expr_view_demo");
+    _ = @import("expr_capture_demo");
+}
