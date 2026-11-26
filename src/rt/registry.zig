@@ -12,6 +12,11 @@
 
 const std = @import("std");
 
+pub const EnumProp = struct {
+    name: []const u8,
+    values: []const []const u8,
+};
+
 pub const Component = struct {
     /// Name without a namespace (`shadcn.Button` → `Button`).
     name: []const u8,
@@ -19,16 +24,19 @@ pub const Component = struct {
     props: []const []const u8,
     /// Slot fields the component renders (`content`, `header`, …).
     slots: []const []const u8 = &.{},
+    /// Closed string-valued props (WP 2.5): `variant="primry"` is an error
+    /// instead of a silent fallback to the default style.
+    enums: []const EnumProp = &.{},
 };
 
 /// Props every generated component call may carry.
 pub const common_props = [_][]const u8{ "class", "id_extra" };
 
 pub const components = [_]Component{
-    .{ .name = "Alert", .props = &.{ "variant", "title", "text" }, .slots = &.{"content"} },
-    .{ .name = "Badge", .props = &.{ "text", "color" } },
+    .{ .name = "Alert", .props = &.{ "variant", "title", "text" }, .slots = &.{"content"}, .enums = &.{.{ .name = "variant", .values = &.{ "info", "success", "warning", "error" } }} },
+    .{ .name = "Badge", .props = &.{ "text", "color" }, .enums = &.{.{ .name = "color", .values = &.{ "red", "green", "blue" } }} },
     .{ .name = "Breadcrumb", .props = &.{"path"} },
-    .{ .name = "Button", .props = &.{ "text", "variant" } },
+    .{ .name = "Button", .props = &.{ "text", "variant" }, .enums = &.{.{ .name = "variant", .values = &.{ "primary", "secondary", "ghost", "danger" } }} },
     .{ .name = "Caption", .props = &.{"text"} },
     .{ .name = "Card", .props = &.{}, .slots = &.{ "content", "header", "body", "footer" } },
     .{ .name = "Checkbox", .props = &.{ "text", "checked" } },
@@ -80,6 +88,26 @@ pub fn accepts(comp: Component, name: []const u8) bool {
         if (std.mem.eql(u8, p, name)) return true;
     }
     return false;
+}
+
+/// Allowed values for a closed string prop, or `null` when the prop is free-form.
+pub fn enumValues(comp: Component, name: []const u8) ?[]const []const u8 {
+    for (comp.enums) |e| if (std.mem.eql(u8, e.name, name)) return e.values;
+    return null;
+}
+
+/// Nearest allowed value within edit distance 2 (did-you-mean for a bad enum).
+pub fn suggestValue(values: []const []const u8, name: []const u8) ?[]const u8 {
+    var best: ?[]const u8 = null;
+    var best_d: usize = 3;
+    for (values) |v| {
+        const d = editDistance(name, v);
+        if (d < best_d) {
+            best_d = d;
+            best = v;
+        }
+    }
+    return best;
 }
 
 /// Nearest accepted prop within edit distance 2, for a did-you-mean hint.
@@ -141,4 +169,12 @@ test "registry: accepts common, props, slots and events" {
 test "registry: suggests the nearest prop" {
     const s = suggest(find("Button").?, "varient");
     try std.testing.expectEqualStrings("variant", s.?);
+}
+
+test "registry: closed props expose allowed values and suggest the nearest" {
+    const button = find("Button").?;
+    const values = enumValues(button, "variant").?;
+    try std.testing.expectEqual(@as(usize, 4), values.len);
+    try std.testing.expectEqualStrings("primary", suggestValue(values, "primry").?);
+    try std.testing.expect(enumValues(button, "text") == null);
 }
