@@ -43,6 +43,21 @@ test "checker: unknown built-in prop is an error with a did-you-mean" {
     try std.testing.expect(std.mem.indexOf(u8, d.help.?, "variant") != null);
 }
 
+test "checker: closed enum prop value gets a did-you-mean (WP 2.5)" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var list = try check(a, "<Button variant=\"primry\">Save</Button>");
+    try std.testing.expectEqual(@as(usize, 1), list.errorCount());
+    const d = list.items.items[0];
+    try std.testing.expectEqual(diag.Code.invalid_prop_value, d.code);
+    try std.testing.expect(std.mem.indexOf(u8, d.help.?, "primary") != null);
+    list = try check(a, "<Button variant=\"primary\">Save</Button>");
+    try std.testing.expectEqual(@as(usize, 0), list.count());
+    list = try check(a, "<Button variant={ctx.variant}>Save</Button>");
+    try std.testing.expectEqual(@as(usize, 0), list.count());
+}
+
 test "checker: built-in props, events and slots are accepted" {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
@@ -468,6 +483,41 @@ test "lint: comments about linting are not directives" {
     ;
     var list = try checkFile(a, src);
     try std.testing.expect(findCode(&list, .text_in_layout_container) != null);
+}
+
+test "zig syntax: invalid Zig side is reported at its .zsx line (WP 1.4)" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src =
+        \\pub fn view(a: usize) void {
+        \\    const x = ;
+        \\    zsx!{ <label>x</label> }
+        \\}
+    ;
+    var list = diag.List.init(a);
+    try checker.checkSource(a, src, "test.zsx", .{ .check_zig_syntax = true }, &list);
+    const d = findCode(&list, .zig_syntax) orelse return error.TestUnexpected;
+    try std.testing.expectEqual(@as(usize, 2), d.line);
+    try std.testing.expect(std.mem.indexOf(u8, d.message, "expected_expr") != null);
+    try std.testing.expectEqual(@as(usize, 1), list.errorCount());
+}
+
+test "zig syntax: valid Zig side plus markup is clean" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src =
+        \\pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+        \\    const n = ctx.items.len;
+        \\    zsx!{
+        \\        <column>{if n > 0}<label>x</label>{/if}</column>
+        \\    }
+        \\}
+    ;
+    var list = diag.List.init(a);
+    try checker.checkSource(a, src, "test.zsx", .{ .check_zig_syntax = true }, &list);
+    try std.testing.expectEqual(@as(usize, 0), list.errorCount());
 }
 
 fn markupSlice(src: []const u8, off: usize, len: usize) []const u8 {
