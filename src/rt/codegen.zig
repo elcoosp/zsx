@@ -1,5 +1,5 @@
 const std = @import("std");
-const ast = @import("parser.zig");
+pub const ast = @import("ast.zig");
 const style = @import("style.zig");
 
 /// A generator-introduced loop scope. `value` is the binding name
@@ -88,6 +88,13 @@ const Emitter = struct {
     ui_name: []const u8 = "ui",
     c_name: []const u8 = "c",
     ctx_name: []const u8 = "ctx",
+    /// Source text, used to turn expression/text slices back into absolute
+    /// offsets for statement-level `.zsxmap` mappings.
+    src: ?[]const u8 = null,
+    /// Emit `//@zsxmap:<block>:<src_off>` markers when set (WP 2.8 VLQ).
+    emit_markers: bool = false,
+    /// Unique suffix for local state types emitted inside the view body.
+    local_seq: usize = 0,
 
     fn init(a: std.mem.Allocator, src_key: []const u8, block_index: usize) Emitter {
         return .{
@@ -99,6 +106,39 @@ const Emitter = struct {
     }
     fn deinit(self: *Emitter) void {
         self.preamble.deinit();
+    }
+
+    fn srcOff(self: *const Emitter, bytes: []const u8) usize {
+        const src = self.src orelse return 0;
+        if (bytes.len == 0) return 0;
+        const b = @intFromPtr(bytes.ptr);
+        const s = @intFromPtr(src.ptr);
+        if (b >= s and b + bytes.len <= s + src.len) return b - s;
+        return 0;
+    }
+
+    /// Append `text` with a source marker before every non-empty line, so
+    /// hoisted handler bodies keep source navigation (WP 2.8).
+    fn appendMarkedBlock(self: *const Emitter, out: *std.array_list.Managed(u8), off: usize, text: []const u8) !void {
+        var it = std.mem.splitScalar(u8, text, '\n');
+        var first = true;
+        while (it.next()) |line| {
+            if (!first) try out.append('\n');
+            first = false;
+            if (line.len == 0) continue;
+            try self.appendMarker(out, off);
+            try out.appendSlice(line);
+        }
+    }
+
+    fn mark(self: *const Emitter, off: usize, code: []const u8) ![]const u8 {
+        if (!self.emit_markers) return code;
+        return std.fmt.allocPrint(self.a, "//@zsxmap:{d}:{d}\n{s}", .{ self.block_index, off, code });
+    }
+
+    fn appendMarker(self: *const Emitter, out: *std.array_list.Managed(u8), off: usize) !void {
+        if (!self.emit_markers) return;
+        try writeFmt(self.a, out, "//@zsxmap:{d}:{d}\n", .{ self.block_index, off });
     }
 
     fn nodeId(self: *const Emitter, base: usize) u64 {
@@ -243,13 +283,52 @@ const Emitter = struct {
         return buf;
     }
 
+    /// Normalise an event expression. A bare dotted method reference
+    /// (`ctx.save`, `app.remove`) becomes a call (`ctx.save()`), matching the
+    /// event model's "handler expression" semantics without guessing from
+    /// substrings: the shape is decided on Zig tokens (WP 2.6).
+    fn normalizeHandlerExpr(self: *Emitter, expr: []const u8) ![]const u8 {
+        const trimmed = std.mem.trim(u8, expr, " \t\n\r");
+        if (!try self.isBareMethodRef(trimmed)) return trimmed;
+        return std.fmt.allocPrint(self.a, "{s}()", .{trimmed});
+    }
+
+    /// True when `s` is exactly `ident(.ident)+` — a method path with no call
+    /// arguments, operators or indexing. Decided by the Zig tokenizer, never
+    /// by substring search.
+    fn isBareMethodRef(self: *Emitter, s: []const u8) !bool {
+        if (s.len == 0) return false;
+        const z = try self.a.dupeSentinel(u8, s, 0);
+        var tk = std.zig.Tokenizer.init(z);
+        var saw_ident = false;
+        var saw_period = false;
+        var last_is_ident = false;
+        while (true) {
+            const t = tk.next();
+            if (t.tag == .eof) break;
+            switch (t.tag) {
+                .identifier => {
+                    saw_ident = true;
+                    last_is_ident = true;
+                },
+                .period => {
+                    saw_period = true;
+                    last_is_ident = false;
+                },
+                else => return false,
+            }
+        }
+        return saw_ident and saw_period and last_is_ident;
+    }
+
     /// Build a zero-return event handler callable `call(ctx)` for a component
     /// prop. Loop locals referenced by the expression are captured on a
     /// container-level factory; expressions without captures become a hoisted
     /// `inline fn`. Arbitrary Zig expressions are accepted, so
-    /// `on:click={ctx.remove(item)}` works and handler-in-loop is safe.
-    fn buildHandler(self: *Emitter, expr: []const u8, base: usize, slot: usize, loops: []const Loop) ![]const u8 {
-        const trimmed = std.mem.trim(u8, expr, " \t\n\r");
+    /// `on:click={ctx.remove(item)}` works and handler-in-loop is safe; a bare
+    /// method path (`on:click={ctx.save}`) is normalised to a call.
+    fn buildHandler(self: *Emitter, expr: []const u8, src_off: usize, base: usize, slot: usize, loops: []const Loop, pre: *std.array_list.Managed(u8)) ![]const u8 {
+        const trimmed = try self.normalizeHandlerExpr(expr);
 
         var caps = std.array_list.Managed([]const u8).init(self.a);
         for (loops) |lp| {
@@ -263,42 +342,46 @@ const Emitter = struct {
             }
         }
 
-        const ctx_discard = if (mentionsIdentifier(trimmed, "ctx")) "" else "_ = ctx;\n";
+        const use_ctx = mentionsIdentifier(trimmed, "ctx");
+        const ty = try std.fmt.allocPrint(self.a, "ZsxHandlerFactory_{d}_{d}", .{ base, slot });
+        const state = try std.fmt.allocPrint(self.a, "zsx_handler_state_{d}_{d}", .{ base, slot });
 
-        if (caps.items.len == 0) {
-            const name = try std.fmt.allocPrint(self.a, "render_handler_{d}_{d}", .{ base, slot });
-            var decl = std.array_list.Managed(u8).init(self.a);
-            try writeFmt(self.a, &decl, "inline fn {s}(ctx: anytype) void {{\n{s}{s};\n}}\n\n", .{ name, ctx_discard, trimmed });
-            try self.preamble.appendSlice(decl.items);
-            return name;
-        }
-
-        var params = std.array_list.Managed(u8).init(self.a);
+        var tparams = std.array_list.Managed(u8).init(self.a);
+        var targs = std.array_list.Managed(u8).init(self.a);
         var fields = std.array_list.Managed(u8).init(self.a);
         var aliases = std.array_list.Managed(u8).init(self.a);
         var inits = std.array_list.Managed(u8).init(self.a);
-        var args = std.array_list.Managed(u8).init(self.a);
-        var sep: []const u8 = "";
         var psep: []const u8 = "";
+        var isep: []const u8 = "";
+        if (use_ctx) {
+            try tparams.appendSlice("comptime Ctx: type");
+            try targs.appendSlice("@TypeOf(ctx)");
+            try fields.appendSlice("        ctx: Ctx,\n");
+            try aliases.appendSlice("            const ctx = self.ctx;\n");
+            try inits.appendSlice(".ctx = ctx");
+            psep = ", ";
+            isep = ", ";
+        }
         for (caps.items, 0..) |cap, n| {
-            try writeFmt(self.a, &params, "{s}T{d}: type", .{ psep, n });
+            try writeFmt(self.a, &tparams, "{s}comptime T{d}: type", .{ psep, n });
+            try writeFmt(self.a, &targs, "{s}@TypeOf({s})", .{ psep, cap });
             try writeFmt(self.a, &fields, "        {s}: T{d},\n", .{ cap, n });
             try writeFmt(self.a, &aliases, "            const {s} = self.{s};\n", .{ cap, cap });
-            try writeFmt(self.a, &inits, "{s}.{s} = {s}", .{ sep, cap, cap });
-            try writeFmt(self.a, &args, "{s}@TypeOf({s})", .{ psep, cap });
-            sep = ", ";
+            try writeFmt(self.a, &inits, "{s}.{s} = {s}", .{ isep, cap, cap });
             psep = ", ";
+            isep = ", ";
         }
-        const ty = try std.fmt.allocPrint(self.a, "ZsxHandler_{d}_{d}", .{ base, slot });
+
         var decl = std.array_list.Managed(u8).init(self.a);
         try writeFmt(
             self.a,
             &decl,
-            "fn {s}(comptime {s}) type {{\n    return struct {{\n{s}        pub inline fn call(self: @This(), ctx: anytype) void {{\n{s}{s}{s};\n        }}\n    }};\n}}\n\n",
-            .{ ty, params.items, fields.items, ctx_discard, aliases.items, trimmed },
+            "fn {s}({s}) type {{\n    return struct {{\n{s}        fn invoke(raw: ?*const anyopaque) void {{\n            const self: *const @This() = @ptrCast(@alignCast(raw.?));\n{s}{s}{s};\n        }}\n    }};\n}}\n\n",
+            .{ ty, tparams.items, fields.items, aliases.items, if (aliases.items.len == 0) "    _ = self;\n" else "", trimmed },
         );
-        try self.preamble.appendSlice(decl.items);
-        return std.fmt.allocPrint(self.a, "{s}({s}){{ {s} }}", .{ ty, args.items, inits.items });
+        try self.appendMarkedBlock(&self.preamble, src_off, decl.items);
+        try writeFmt(self.a, pre, "const {s} = {s}({s}){{ {s} }};\n", .{ state, ty, targs.items, inits.items });
+        return std.fmt.allocPrint(self.a, ".{{ .context = @as(?*const anyopaque, @ptrCast(&{s})), .invoke_fn = @TypeOf({s}).invoke }}", .{ state, state });
     }
 
     fn optsLiteral(self: *Emitter, el: ast.Element, base: usize, loops: []const Loop) ![]const u8 {
@@ -326,14 +409,14 @@ const Emitter = struct {
 
     const Field = struct { name: []const u8, value: []const u8 };
 
-    fn propsLiteral(self: *Emitter, el: ast.Element, include_text: bool, base: usize, loops: []const Loop, extra: []const Field) ![]const u8 {
+    fn propsLiteral(self: *Emitter, el: ast.Element, include_text: bool, base: usize, loops: []const Loop, extra: []const Field, pre: *std.array_list.Managed(u8)) ![]const u8 {
         var out = std.array_list.Managed(u8).init(self.a);
         try writeFmt(self.a, &out, ".{{.id_extra = {s}", .{try self.idExpr(base, loops)});
         for (el.attributes, 0..) |attr, ai| {
             try writeFmt(self.a, &out, ", .{s} = ", .{try self.attrFieldName(attr.name)});
             if (isEventAttr(attr.name)) {
                 switch (attr.value) {
-                    .expression => |e| try out.appendSlice(try self.buildHandler(e, base, ai, loops)),
+                    .expression => |e| try out.appendSlice(try self.buildHandler(e, self.srcOff(e), base, ai, loops, pre)),
                     else => try out.appendSlice("undefined"),
                 }
             } else switch (attr.value) {
@@ -365,6 +448,7 @@ const Emitter = struct {
     ///   `item` (F3) without a nested struct shadowing the view's parameters.
     ///   Only captures actually referenced by the body are stored.
     fn buildBody(self: *Emitter, children: []const ast.Child, base: usize, loops: []const Loop, name_hint: []const u8) anyerror!BodyValue {
+        _ = name_hint;
         const inner = try self.emitChildren(children, 1, base, loops, .render);
         const my_id = inner.next_id;
 
@@ -382,47 +466,40 @@ const Emitter = struct {
             }
         }
 
-        // Nothing to capture (including a static body inside a loop): hoist.
-        if (caps.items.len == 0) {
-            const render_name = try std.fmt.allocPrint(self.a, "render_{s}_{d}", .{ try sanitizeTag(self.a, name_hint), my_id });
-            const discards = try discardLines(self.a, inner.code, true, "ui", "c", "ctx");
-            var decl = std.array_list.Managed(u8).init(self.a);
-            try writeFmt(self.a, &decl, "inline fn {s}(ui: anytype, c: anytype, ctx: anytype) void {{\n{s}{s}}}\n\n", .{ render_name, discards, inner.code });
-            try self.preamble.appendSlice(inner.preamble);
-            try self.preamble.appendSlice(decl.items);
-            return .{ .pre = "", .value = render_name, .next_id = my_id + 1 };
-        }
+        self.local_seq += 1;
+        const n = self.local_seq;
+        const ty = try std.fmt.allocPrint(self.a, "ZsxSlotFactory_{d}", .{n});
+        const state = try std.fmt.allocPrint(self.a, "zsx_slot_state_{d}", .{n});
 
-        var params = std.array_list.Managed(u8).init(self.a);
+        var tparams = std.array_list.Managed(u8).init(self.a);
         var fields = std.array_list.Managed(u8).init(self.a);
         var aliases = std.array_list.Managed(u8).init(self.a);
         var inits = std.array_list.Managed(u8).init(self.a);
         var args = std.array_list.Managed(u8).init(self.a);
-        var sep: []const u8 = "";
-        var psep: []const u8 = "";
-        for (caps.items, 0..) |cap, n| {
-            try writeFmt(self.a, &params, "{s}T{d}: type", .{ psep, n });
-            try writeFmt(self.a, &fields, "        {s}: T{d},\n", .{ cap, n });
-            try writeFmt(self.a, &aliases, "        const {s} = self.{s};\n", .{ cap, cap });
-            try writeFmt(self.a, &inits, "{s}.{s} = {s}", .{ sep, cap, cap });
-            try writeFmt(self.a, &args, "{s}@TypeOf({s})", .{ psep, cap });
-            sep = ", ";
-            psep = ", ";
+        var isep: []const u8 = "";
+        for (caps.items, 0..) |cap, ci| {
+            try writeFmt(self.a, &tparams, ", comptime T{d}: type", .{ci});
+            try writeFmt(self.a, &fields, "        {s}: T{d},\n", .{ cap, ci });
+            try writeFmt(self.a, &aliases, "            const {s} = self.{s};\n", .{ cap, cap });
+            try writeFmt(self.a, &inits, "{s}.{s} = {s}", .{ isep, cap, cap });
+            try writeFmt(self.a, &args, ", @TypeOf({s})", .{cap});
+            isep = ", ";
         }
-
-        const ty = try std.fmt.allocPrint(self.a, "ZsxBody_{d}", .{my_id});
-        const discards = try discardLines(self.a, inner.code, true, "ui", "c", "ctx");
+        const discards = try discardLines(self.a, inner.code, caps.items.len != 0, "ui", "c", "ctx");
         var decl = std.array_list.Managed(u8).init(self.a);
         try writeFmt(
             self.a,
             &decl,
-            "fn {s}(comptime {s}) type {{\n    return struct {{\n{s}        pub inline fn call(self: @This(), ui: anytype, c: anytype, ctx: anytype) void {{\n{s}{s}{s}        }}\n    }};\n}}\n\n",
-            .{ ty, params.items, fields.items, discards, aliases.items, inner.code },
+            "fn {s}(comptime ui_is_type: bool, comptime Ui: type, comptime c_is_type: bool, comptime C: type, comptime ctx_is_type: bool, comptime Ctx: type{s}) type {{\n    return struct {{\n{s}        fn invoke(raw: ?*const anyopaque, ui_raw: *anyopaque, c_raw: *anyopaque, ctx_raw: *anyopaque) void {{\n            const self: *const @This() = @ptrCast(@alignCast(raw.?));\n{s}            const ui = if (comptime ui_is_type) Ui else @as(*const Ui, @ptrCast(@alignCast(ui_raw))).*;\n            const c = if (comptime c_is_type) C else @as(*const C, @ptrCast(@alignCast(c_raw))).*;\n            const ctx = if (comptime ctx_is_type) Ctx else @as(*const Ctx, @ptrCast(@alignCast(ctx_raw))).*;\n{s}{s}        }}\n    }};\n}}\n\n",
+            .{ ty, tparams.items, fields.items, aliases.items, discards, inner.code },
         );
-        const value = try std.fmt.allocPrint(self.a, "{s}({s}){{ {s} }}", .{ ty, args.items, inits.items });
         try self.preamble.appendSlice(inner.preamble);
         try self.preamble.appendSlice(decl.items);
-        return .{ .pre = "", .value = value, .next_id = my_id + 1 };
+        return .{
+            .pre = try std.fmt.allocPrint(self.a, "const {s} = {s}(@TypeOf(ui) == type, if (@TypeOf(ui) == type) ui else @TypeOf(ui), @TypeOf(c) == type, if (@TypeOf(c) == type) c else @TypeOf(c), @TypeOf(ctx) == type, if (@TypeOf(ctx) == type) ctx else @TypeOf(ctx){s}){{ {s} }};\n", .{ state, ty, args.items, inits.items }),
+            .value = try std.fmt.allocPrint(self.a, ".{{ .context = @as(?*const anyopaque, @ptrCast(&{s})), .invoke_fn = @TypeOf({s}).invoke }}", .{ state, state }),
+            .next_id = my_id + 1,
+        };
     }
 
     fn emitElement(self: *Emitter, el: ast.Element, level: usize, base: usize, loops: []const Loop) anyerror!EmitResult {
@@ -436,17 +513,18 @@ const Emitter = struct {
             var out = std.array_list.Managed(u8).init(self.a);
             try writeFmt(self.a, &out, "{s}{{\n{s}    var b_{d} = {s}.{s}({s}, {s});\n{s}    defer b_{d}.end();\n{s}{s}{s}}}\n", .{ indent, indent, base, self.ui_name, dir, self.c_name, try self.optsLiteral(el, base, loops), indent, base, indent, inner.code, indent });
             try self.preamble.appendSlice(inner.preamble);
-            return .{ .code = try out.toOwnedSlice(), .preamble = "", .next_id = inner.next_id };
+            return .{ .code = try self.mark(el.span_off, try out.toOwnedSlice()), .preamble = "", .next_id = inner.next_id };
         } else if (std.mem.eql(u8, el.tag, "label")) {
             const text = try self.firstTextLiteral(el);
-            return .{ .code = try std.fmt.allocPrint(self.a, "{s}{s}.text({s}, {s}, {s});\n", .{ indent, self.ui_name, self.c_name, text, try self.optsLiteral(el, base, loops) }), .preamble = "", .next_id = base + 1 };
+            return .{ .code = try self.mark(el.span_off, try std.fmt.allocPrint(self.a, "{s}{s}.text({s}, {s}, {s});\n", .{ indent, self.ui_name, self.c_name, text, try self.optsLiteral(el, base, loops) })), .preamble = "", .next_id = base + 1 };
         } else if (std.mem.eql(u8, el.tag, "button")) {
             const text = try self.firstTextLiteral(el);
             const opts = try self.optsLiteral(el, base, loops);
             if (findEventExpr(el, "click")) |h| {
-                return .{ .code = try std.fmt.allocPrint(self.a, "{s}if ({s}.button({s}, {s}, {s})) {s};\n", .{ indent, self.ui_name, self.c_name, text, opts, h }), .preamble = "", .next_id = base + 1 };
+                const call = try self.normalizeHandlerExpr(h);
+                return .{ .code = try self.mark(el.span_off, try std.fmt.allocPrint(self.a, "{s}if ({s}.button({s}, {s}, {s})) {s};\n", .{ indent, self.ui_name, self.c_name, text, opts, call })), .preamble = "", .next_id = base + 1 };
             }
-            return .{ .code = try std.fmt.allocPrint(self.a, "{s}_ = {s}.button({s}, {s}, {s});\n", .{ indent, self.ui_name, self.c_name, text, opts }), .preamble = "", .next_id = base + 1 };
+            return .{ .code = try self.mark(el.span_off, try std.fmt.allocPrint(self.a, "{s}_ = {s}.button({s}, {s}, {s});\n", .{ indent, self.ui_name, self.c_name, text, opts })), .preamble = "", .next_id = base + 1 };
         } else if (std.mem.indexOf(u8, el.tag, ".") != null) {
             return self.emitComponent(el, level, base, loops, true);
         } else if (isUpper(el.tag[0])) {
@@ -475,31 +553,33 @@ const Emitter = struct {
                 .text => |t| if (!isWhitespaceOnly(t)) return error.ZsxParseError,
                 .expression => return error.ZsxParseError,
             };
-            const props = try self.propsLiteral(el, false, base, loops, fields.items);
+            const props = try self.propsLiteral(el, false, base, loops, fields.items, &pre);
             const call = if (is_path)
                 try std.fmt.allocPrint(self.a, "{s}({s}, {s}, {s}, {s})", .{ el.tag, self.ctx_name, self.ui_name, self.c_name, props })
             else
                 try std.fmt.allocPrint(self.a, "{s}.{s}({s}, {s}, {s})", .{ self.ctx_name, el.tag, self.ui_name, self.c_name, props });
-            return .{ .code = try std.fmt.allocPrint(self.a, "{s}{s}{s};\n", .{ pre.items, indent, call }), .preamble = "", .next_id = id };
+            return .{ .code = try self.mark(el.span_off, try std.fmt.allocPrint(self.a, "{s}{s}{s};\n", .{ pre.items, indent, call })), .preamble = "", .next_id = id };
         }
 
         if (hasElementChildren(el)) {
             const body = try self.buildBody(el.children, base + 1, loops, el.tag);
             const fields = [_]Field{.{ .name = "content", .value = body.value }};
-            const props = try self.propsLiteral(el, false, base, loops, &fields);
+            var pre = std.array_list.Managed(u8).init(self.a);
+            const props = try self.propsLiteral(el, false, base, loops, &fields, &pre);
             const call = if (is_path)
                 try std.fmt.allocPrint(self.a, "{s}({s}, {s}, {s}, {s})", .{ el.tag, self.ctx_name, self.ui_name, self.c_name, props })
             else
                 try std.fmt.allocPrint(self.a, "{s}.{s}({s}, {s}, {s})", .{ self.ctx_name, el.tag, self.ui_name, self.c_name, props });
-            return .{ .code = try std.fmt.allocPrint(self.a, "{s}{s}{s};\n", .{ body.pre, indent, call }), .preamble = "", .next_id = body.next_id };
+            return .{ .code = try self.mark(el.span_off, try std.fmt.allocPrint(self.a, "{s}{s}{s}{s};\n", .{ pre.items, body.pre, indent, call })), .preamble = "", .next_id = body.next_id };
         }
 
-        const props = try self.propsLiteral(el, true, base, loops, &.{});
+        var pre = std.array_list.Managed(u8).init(self.a);
+        const props = try self.propsLiteral(el, true, base, loops, &.{}, &pre);
         const call = if (is_path)
             try std.fmt.allocPrint(self.a, "{s}({s}, {s}, {s}, {s})", .{ el.tag, self.ctx_name, self.ui_name, self.c_name, props })
         else
             try std.fmt.allocPrint(self.a, "{s}.{s}({s}, {s}, {s})", .{ self.ctx_name, el.tag, self.ui_name, self.c_name, props });
-        return .{ .code = try std.fmt.allocPrint(self.a, "{s}{s};\n", .{ indent, call }), .preamble = "", .next_id = base + 1 };
+        return .{ .code = try self.mark(el.span_off, try std.fmt.allocPrint(self.a, "{s}{s}{s};\n", .{ pre.items, indent, call })), .preamble = "", .next_id = base + 1 };
     }
 
     const TextMode = enum { reject, render };
@@ -527,10 +607,12 @@ const Emitter = struct {
             },
             .text => |t| if (!isWhitespaceOnly(t)) {
                 if (text_mode == .reject) return error.ZsxParseError;
+                try self.appendMarker(&code, self.srcOff(t));
                 try code.appendSlice(try std.fmt.allocPrint(self.a, "{s}{s}.text({s}, \"{s}\", .{{}});\n", .{ try self.makeIndent(level), self.ui_name, self.c_name, try self.escapeString(t) }));
             },
             .expression => |raw| {
                 const e = std.mem.trim(u8, raw, " \t\n\r");
+                try self.appendMarker(&code, self.srcOff(raw));
                 if (stack_depth >= stack.len) return error.ZsxParseError;
                 if (std.mem.startsWith(u8, e, "if ")) {
                     const cond = std.mem.trim(u8, e[3..], " \t\n\r");
@@ -631,6 +713,19 @@ pub const BlockOutput = struct { preamble: []const u8, code: []const u8 };
 pub fn emitBlock(a: std.mem.Allocator, root: ast.Element, src_key: []const u8, block_index: usize) !BlockOutput {
     var em = Emitter.init(a, src_key, block_index);
     defer em.deinit();
+    const result = try em.emitElement(root, 1, 0, &.{});
+    const preamble = try em.preamble.toOwnedSlice();
+    return .{ .preamble = preamble, .code = result.code };
+}
+
+/// `emitBlock` plus `//@zsxmap:<block>:<src_off>` markers. The preprocessor
+/// strips them and turns them into VLQ mappings; callers that render goldens
+/// or inspect code keep using `emitBlock`.
+pub fn emitBlockMapped(a: std.mem.Allocator, root: ast.Element, src_key: []const u8, block_index: usize, src: []const u8) !BlockOutput {
+    var em = Emitter.init(a, src_key, block_index);
+    defer em.deinit();
+    em.src = src;
+    em.emit_markers = true;
     const result = try em.emitElement(root, 1, 0, &.{});
     const preamble = try em.preamble.toOwnedSlice();
     return .{ .preamble = preamble, .code = result.code };
