@@ -1,7 +1,7 @@
 //! Native `zsx fmt` — reformat the markup inside `zsx!{ ... }` blocks
-//! (master-plan WP 1.6, first slice). Replaces `scripts/zsx-fmt.py`.
+//! (master-plan WP 1.6, first slice).
 //!
-//! Contract (identical to the deprecated Python tool):
+//! Contract:
 //! - Zig code outside `zsx!{ }` blocks is preserved byte-for-byte;
 //! - inside blocks, every line is stripped and re-indented to
 //!   `indent * depth` spaces, where depth follows the structural tokens —
