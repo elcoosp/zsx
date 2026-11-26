@@ -10,13 +10,20 @@
 //! F4 by token-level `std` detection in `preprocess`.
 
 const std = @import("std");
-const parser = @import("../rt/parser.zig");
+const cst = @import("../rt/cst.zig");
+const diag = @import("../rt/diag.zig");
 const codegen = @import("../rt/codegen.zig");
 const preprocess = @import("../rt/preprocess.zig");
 
+fn lower(a: std.mem.Allocator, src: []const u8) !codegen.ast.Element {
+    const idx = try diag.LineIndex.build(a, src);
+    var list = diag.List.init(a);
+    const root = try cst.parse(a, src, 0, "repro.zsx", idx, &list);
+    return cst.lowerBlock(a, root);
+}
+
 fn render(a: std.mem.Allocator, src: []const u8) !codegen.BlockOutput {
-    const root = try parser.parse(a, src, "repro.zsx");
-    return codegen.emitBlock(a, root, "repro.zsx", 0);
+    return codegen.emitBlock(a, try lower(a, src), "repro.zsx", 0);
 }
 
 test "F1 fixed: stable IDs are hash-based, order-independent and non-overflowing" {
@@ -79,10 +86,10 @@ test "F3 fixed: slot body captures surrounding loop locals" {
         \\</column>
     );
 
-    // The body becomes a capture struct built at the call site (with the
-    // factory hoisted) instead of a `fn(ui, c, ctx)` that cannot see `item`.
+    // The body becomes a type-erased slot state built at the call site (with
+    // the factory hoisted) instead of a `fn(ui, c, ctx)` that cannot see `item`.
     const all = try std.fmt.allocPrint(a, "{s}{s}", .{ out.preamble, out.code });
-    try std.testing.expect(std.mem.indexOf(u8, all, "ZsxBody_") != null);
+    try std.testing.expect(std.mem.indexOf(u8, all, "ZsxSlotFactory_") != null);
     try std.testing.expect(std.mem.indexOf(u8, all, "@TypeOf(item)") != null);
     try std.testing.expect(std.mem.indexOf(u8, all, ".item = item") != null);
     try std.testing.expect(std.mem.indexOf(u8, all, "const item = self.item;") != null);
@@ -98,7 +105,7 @@ test "reproducer F5 fixed: newline between attributes parses" {
     // Was: error.ZsxParseError (the attribute separator only accepted ' ').
     // The parser now skips any whitespace between attributes, matching the
     // tolerant scanner in scan.zig.
-    const el = try parser.parse(a, "<column\n  class=\"gap-2\"></column>", "repro.zsx");
+    const el = try lower(a, "<column\n  class=\"gap-2\"></column>");
     try std.testing.expectEqual(@as(usize, 1), el.attributes.len);
     try std.testing.expectEqualStrings("column", el.tag);
 }
@@ -108,7 +115,7 @@ test "reproducer F5 fixed: brace matching is string-aware" {
     defer arena.deinit();
     const a = arena.allocator();
 
-    const el = try parser.parse(a, "<label>{\"}\"}</label>", "repro.zsx");
+    const el = try lower(a, "<label>{\"}\"}</label>");
     // Was: the first '}' inside the string ended the expression, splitting it
     // into a broken expression plus junk text. The expression child is now
     // exactly the string literal.
