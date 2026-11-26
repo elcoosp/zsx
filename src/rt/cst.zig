@@ -1,8 +1,7 @@
 //! Markup CST parser with error recovery (master-plan WP 1.3, first slice).
 //!
-//! Unlike `parser.zig` (fail-fast, one root, no diagnostics), this parser
-//! consumes the tolerant scanner's tokens and always returns a tree plus
-//! diagnostics. It is the shape the formatter, checker and LSP will share:
+//! This parser consumes the tolerant scanner's tokens and always returns a
+//! tree plus diagnostics. It is the shape the formatter, checker and LSP will share:
 //! every token lands in a node, spans stay absolute, and a bad construct
 //! yields an `error_token` node while parsing continues.
 //!
@@ -15,7 +14,7 @@
 const std = @import("std");
 const diag = @import("diag.zig");
 const scan = @import("scan.zig");
-const ast = @import("parser.zig");
+const ast = @import("ast.zig");
 
 pub const Span = struct { off: usize, end: usize };
 
@@ -374,6 +373,7 @@ fn lowerElement(a: std.mem.Allocator, node: Node) LowerError!ast.Element {
     for (node.attrs) |at| {
         attrs.appendAssumeCapacity(.{
             .name = at.name,
+            .span_off = at.off,
             .value = switch (at.value) {
                 .boolean => .boolean,
                 .string => |v| .{ .string = v },
@@ -384,7 +384,12 @@ fn lowerElement(a: std.mem.Allocator, node: Node) LowerError!ast.Element {
 
     var children = std.array_list.Managed(ast.Child).init(a);
     for (node.children) |c| try appendChild(a, &children, c);
-    return .{ .tag = node.tag, .attributes = try attrs.toOwnedSlice(), .children = try children.toOwnedSlice() };
+    return .{
+        .tag = node.tag,
+        .attributes = try attrs.toOwnedSlice(),
+        .children = try children.toOwnedSlice(),
+        .span_off = node.span.off,
+    };
 }
 
 /// Flatten control-flow nodes into the marker/content stream codegen expects:
@@ -527,4 +532,23 @@ test "cst: control closer is ordered after unwinding inner frames" {
     var list = diag.List.init(a);
     const root = try parse(a, src, 0, "t.zsx", idx, &list);
     try std.testing.expect(treeIsOrdered(root));
+}
+
+test "cst: lowering preserves attribute kinds and path-qualified tags" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src = "<ui.Button class=\"x\" disabled count={n} />";
+    const idx = try diag.LineIndex.build(a, src);
+    var list = diag.List.init(a);
+    const root = try parse(a, src, 0, "t.zsx", idx, &list);
+    const el = try lowerBlock(a, root);
+    try std.testing.expectEqualStrings("ui.Button", el.tag);
+    try std.testing.expectEqual(@as(usize, 3), el.attributes.len);
+    try std.testing.expect(el.attributes[0].value == .string);
+    try std.testing.expectEqualStrings("x", el.attributes[0].value.string);
+    try std.testing.expect(el.attributes[1].value == .boolean);
+    try std.testing.expect(el.attributes[2].value == .expression);
+    try std.testing.expectEqualStrings("n", el.attributes[2].value.expression);
+    try std.testing.expectEqual(@as(usize, 0), el.children.len);
 }
