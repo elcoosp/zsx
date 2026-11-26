@@ -1,0 +1,4 @@
+<column class="gap-2">
+    <label>Hello</label>
+    <Button on:click={ctx.save} variant="primary">Save</Button>
+</column>
