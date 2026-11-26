@@ -4,7 +4,7 @@
 //! the flat AST codegen consumes. Add a `.zsx`/`.txt` pair and an entry.
 
 const std = @import("std");
-const ast = @import("../rt/parser.zig");
+const ast = @import("../rt/ast.zig");
 const astdump = @import("../rt/astdump.zig");
 const cst = @import("../rt/cst.zig");
 const diag = @import("../rt/diag.zig");
