@@ -10,8 +10,8 @@ const StructLoopCtx = struct {
     badge_colors: [8][]const u8 = @splat(""),
     badge_count: usize = 0,
 
-    pub inline fn Badge(self: *@This(), ui: anytype, c: anytype, props: anytype) void {
-        const color: []const u8 = if (@hasField(@TypeOf(props), "color")) props.color else "";
+    pub inline fn Badge(self: *@This(), ui: anytype, c: anytype, props: @import("shadcn").BadgeProps) void {
+        const color: []const u8 = props.color;
         if (self.badge_count < 8) {
             self.badge_colors[self.badge_count] = color;
             self.badge_count += 1;
@@ -503,4 +503,66 @@ test "event_args: component handler captures loop binding and takes args" {
     try std.testing.expectEqual(@as(usize, 1), ctx.bumps);
     try std.testing.expectEqual(@as(usize, 1), ctx.remove_count);
     try std.testing.expectEqualStrings("10", ctx.removed[0]);
+}
+
+const ChangeEventCtx = struct {
+    remember: bool = false,
+    notify: bool = false,
+    volume: f32 = 0.5,
+    bumps: usize = 0,
+
+    pub fn bump(self: *@This()) void {
+        self.bumps += 1;
+    }
+};
+
+test "change_event: on:change fires for checkbox, switch and slider" {
+    const dvui_adapter = @import("../adapters/dvui.zig");
+    const demo = @import("change_event_demo");
+    const A = dvui_adapter.Adapter(dvui_adapter.StubDvui);
+    var c: dvui_adapter.StubDvui.Context = .{};
+    dvui_adapter.StubDvui.resetCounters();
+    var ctx = ChangeEventCtx{};
+    // One queued change per stateful widget, then the button click fires the
+    // same bare method reference through the intrinsic path.
+    dvui_adapter.StubDvui.queue_change();
+    dvui_adapter.StubDvui.queue_change();
+    dvui_adapter.StubDvui.queue_change();
+    dvui_adapter.StubDvui.queue_click();
+    demo.view(A, &c, &ctx);
+    try std.testing.expectEqual(@as(usize, 4), ctx.bumps);
+}
+
+test "expr_capture: expression views capture outer Zig locals (WP 2.7)" {
+    const dvui_adapter = @import("../adapters/dvui.zig");
+    const demo = @import("expr_capture_demo");
+    const A = dvui_adapter.Adapter(dvui_adapter.StubDvui);
+    var c: dvui_adapter.StubDvui.Context = .{};
+    dvui_adapter.StubDvui.resetCounters();
+    const items = [_][]const u8{ "one", "two" };
+    var ctx = struct { items: []const []const u8 }{ .items = &items };
+    demo.view(A, &c, &ctx);
+    try std.testing.expectEqual(@as(usize, 3), dvui_adapter.StubDvui.labelsRendered());
+}
+
+test "expr_view: zsx!{} in expression position renders through its value (WP 2.7)" {
+    const dvui_adapter = @import("../adapters/dvui.zig");
+    const demo = @import("expr_view_demo");
+    const A = dvui_adapter.Adapter(dvui_adapter.StubDvui);
+    var c: dvui_adapter.StubDvui.Context = .{};
+    dvui_adapter.StubDvui.resetCounters();
+    var ctx = struct { unused: u8 = 0 }{};
+    demo.view(A, &c, &ctx);
+    try std.testing.expectEqual(@as(usize, 2), dvui_adapter.StubDvui.labelsRendered());
+}
+
+test "change_event: no interaction means no handler" {
+    const dvui_adapter = @import("../adapters/dvui.zig");
+    const demo = @import("change_event_demo");
+    const A = dvui_adapter.Adapter(dvui_adapter.StubDvui);
+    var c: dvui_adapter.StubDvui.Context = .{};
+    dvui_adapter.StubDvui.resetCounters();
+    var ctx = ChangeEventCtx{};
+    demo.view(A, &c, &ctx);
+    try std.testing.expectEqual(@as(usize, 0), ctx.bumps);
 }
