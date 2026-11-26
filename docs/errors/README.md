@@ -1,0 +1,25 @@
+# Error codes
+
+Every emitted `ZSX0xxx` diagnostic has a page here. Run `zsx explain ZSX0001` to print one.
+
+- [ZSX0001 — stray closing tag](ZSX0001.md)
+- [ZSX0002 — tag mismatch](ZSX0002.md)
+- [ZSX0003 — unclosed tag](ZSX0003.md)
+- [ZSX0004 — stray control-flow closer](ZSX0004.md)
+- [ZSX0005 — control-flow mismatch](ZSX0005.md)
+- [ZSX0006 — unclosed control flow](ZSX0006.md)
+- [ZSX0007 — misplaced else](ZSX0007.md)
+- [ZSX0008 — misplaced case](ZSX0008.md)
+- [ZSX0009 — unknown class](ZSX0009.md)
+- [ZSX0010 — legacy control-flow alias](ZSX0010.md)
+- [ZSX0011 — unterminated block](ZSX0011.md)
+- [ZSX0012 — junk syntax](ZSX0012.md)
+- [ZSX0013 — unknown prop](ZSX0013.md)
+- [ZSX0014 — multiple roots](ZSX0014.md)
+- [ZSX0015 — stray top-level content](ZSX0015.md)
+- [ZSX0016 — missing root](ZSX0016.md)
+- [ZSX0020 — unused binding](ZSX0020.md)
+- [ZSX0021 — empty for body](ZSX0021.md)
+- [ZSX0022 — text in layout container](ZSX0022.md)
+- [ZSX0023 — Zig syntax error](ZSX0023.md)
+- [ZSX0024 — invalid prop value](ZSX0024.md)
