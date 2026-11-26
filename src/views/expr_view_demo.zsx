@@ -1,0 +1,11 @@
+// WP 2.7: `zsx!{}` in expression position yields a view value.
+// The value has `render(ui, c)` and captures `ctx` by value.
+pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    const first = zsx!{
+        <label class="text-lg">inline view</label>
+    };
+    first.render(ui, c);
+
+    const second = zsx!{ <label>second inline view</label> };
+    second.render(ui, c);
+}
