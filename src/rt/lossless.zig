@@ -97,6 +97,18 @@ pub const Block = struct {
     closed: bool,
 };
 
+/// One replacement in the old source: bytes `[start, end)` became
+/// `inserted_len` bytes. Offsets are absolute and `end` is exclusive.
+pub const Edit = struct {
+    start: usize,
+    end: usize,
+    inserted_len: usize,
+
+    pub fn delta(self: Edit) isize {
+        return @as(isize, @intCast(self.inserted_len)) - @as(isize, @intCast(self.end - self.start));
+    }
+};
+
 /// A fully segmented `.zsx` source. Build once per file with `init`, then
 /// query segments/blocks or `render` the lossless reconstruction.
 pub const Document = struct {
@@ -203,7 +215,82 @@ pub const Document = struct {
     pub fn blockCount(self: *const Document) usize {
         return self.blocks.len;
     }
+
+    /// Incremental re-segmentation for an edit inside an existing block body
+    /// (M3 WP 3.4). The common editor save changes text inside `zsx!{…}`; in
+    /// that case only the block's segment is rescanned and later offsets are
+    /// shifted. Edits that touch Zig text, literals/comments, or a block's
+    /// braces fall back to a full `init` so structure can never go stale.
+    pub fn reparse(old: *const Document, a: std.mem.Allocator, new_src: []const u8, edit: Edit) !Document {
+        if (edit.start > edit.end or edit.end > old.src.len) return error.InvalidEdit;
+        const delta = edit.delta();
+        const expected: isize = @as(isize, @intCast(old.src.len)) + delta;
+        if (expected < 0 or new_src.len != @as(usize, @intCast(expected))) return error.EditMismatch;
+
+        var block_idx: ?usize = null;
+        for (old.blocks, 0..) |blk, idx| {
+            if (edit.start >= blk.markup_off and edit.end <= blk.markup_end) {
+                block_idx = idx;
+                break;
+            }
+        }
+        const bi = block_idx orelse return Document.init(a, new_src);
+        const old_block = old.blocks[bi];
+        const new_block = scanBlock(new_src, old_block.start);
+        if (!reusableBlock(old_block, new_block, delta)) return Document.init(a, new_src);
+
+        var segs = std.array_list.Managed(Segment).init(a);
+        var seen_block = false;
+        for (old.segs) |seg| {
+            if (!seen_block and seg.kind == .zsx_block and seg.off == old_block.start and seg.end == old_block.end) {
+                try segs.append(.{ .kind = .zsx_block, .off = new_block.start, .end = new_block.end });
+                seen_block = true;
+            } else if (seg.off >= old_block.end) {
+                try segs.append(.{ .kind = seg.kind, .off = try shift(seg.off, delta), .end = try shift(seg.end, delta) });
+            } else {
+                try segs.append(seg);
+            }
+        }
+        if (!seen_block) return Document.init(a, new_src);
+
+        var blocks = std.array_list.Managed(Block).init(a);
+        for (old.blocks, 0..) |blk, idx| {
+            if (idx == bi) {
+                try blocks.append(new_block);
+            } else if (blk.start >= old_block.end) {
+                try blocks.append(.{
+                    .start = try shift(blk.start, delta),
+                    .end = try shift(blk.end, delta),
+                    .markup_off = try shift(blk.markup_off, delta),
+                    .markup_end = try shift(blk.markup_end, delta),
+                    .closed = blk.closed,
+                });
+            } else {
+                try blocks.append(blk);
+            }
+        }
+
+        return .{
+            .src = new_src,
+            .segs = try segs.toOwnedSlice(),
+            .blocks = try blocks.toOwnedSlice(),
+        };
+    }
 };
+
+fn reusableBlock(old: Block, new: Block, delta: isize) bool {
+    if (old.closed != new.closed) return false;
+    if (old.start != new.start or old.markup_off != new.markup_off) return false;
+    const end: isize = @as(isize, @intCast(old.end)) + delta;
+    const markup_end: isize = @as(isize, @intCast(old.markup_end)) + delta;
+    return new.end == @as(usize, @intCast(end)) and new.markup_end == @as(usize, @intCast(markup_end));
+}
+
+fn shift(v: usize, delta: isize) !usize {
+    const n: isize = @as(isize, @intCast(v)) + delta;
+    if (n < 0) return error.InvalidEdit;
+    return @intCast(n);
+}
 
 fn pushZigText(segs: *std.array_list.Managed(Segment), start: usize, end: usize) !void {
     if (end > start) try segs.append(.{ .kind = .zig_text, .off = start, .end = end });
