@@ -1,0 +1,48 @@
+hir v1 spec/hir/control.zsx block=0
+  id=0x7b8d0be83117dc89 static=false span=0..0 deps=ctx.items,ctx.show,ctx.title
+    intrinsic column
+      id=0x950644507d157741 static=true span=8..13 deps=-
+        text "\n    "
+      id=0x12f1ab446a055e99 static=false span=14..25 deps=ctx.show,ctx.title
+        if cond="ctx.show"
+          id=0x7c3437d959e25e6d static=true span=26..35 deps=-
+            text "\n        "
+          id=0x21516ca24e420a9c static=false span=35..35 deps=ctx.title
+            intrinsic label
+              id=0x8a4906d1db56b255 static=false span=43..52 deps=ctx.title
+                expr "ctx.title"
+          id=0x9a22d0aef1ffc12 static=true span=61..66 deps=-
+            text "\n    "
+        else
+          id=0xc65ffdd401afc1a6 static=true span=73..82 deps=-
+            text "\n        "
+          id=0x41d4bea66ce545c8 static=true span=82..82 deps=-
+            intrinsic label
+              id=0xe855500c030410e1 static=true span=89..95 deps=-
+                text "hidden"
+          id=0xedda0c8cb401685f static=true span=103..108 deps=-
+            text "\n    "
+      id=0xa94c4723a5f060df static=true span=113..118 deps=-
+        text "\n    "
+      id=0x6bc30bf3baa7ea18 static=false span=119..140 deps=ctx.items
+        for iter="ctx.items" as item idx=idx_0
+          body
+            id=0x612ab6a04de196f7 static=true span=141..150 deps=-
+              text "\n        "
+            id=0xa5f97e6b7e04c7ec static=false span=150..150 deps=-
+              intrinsic label
+                id=0x1f8c2b5aa40755e static=false span=158..162 deps=-
+                  expr "item"
+            id=0x8e41a44e48803041 static=true span=171..176 deps=-
+              text "\n    "
+          empty
+            id=0xcb6ca8ee50e7c96a static=true span=184..193 deps=-
+              text "\n        "
+            id=0xd600eb28c0e1c973 static=true span=193..193 deps=-
+              intrinsic label
+                id=0xa84ff79f14a5962a static=true span=200..204 deps=-
+                  text "none"
+            id=0xc79b31f83bb190c3 static=true span=212..217 deps=-
+              text "\n    "
+      id=0x43ea073b1561a413 static=true span=223..224 deps=-
+        text "\n"
