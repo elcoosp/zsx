@@ -3,6 +3,8 @@ const cst = @import("cst.zig");
 const diag = @import("diag.zig");
 const codegen = @import("codegen.zig");
 const lossless = @import("lossless.zig");
+const sourcemap = @import("sourcemap.zig");
+const zigscope = @import("zigscope.zig");
 
 /// Preprocesses a `.zsx` source file: hoists preambles (render_* helpers), expands
 /// every `zsx!{ ... }` block into the emitted body, passes everything else through
@@ -14,14 +16,40 @@ const lossless = @import("lossless.zig");
 /// so strings, chars and comments are scanned by exactly one implementation —
 /// this file no longer carries its own skip helpers (master-plan finding F11).
 pub fn preprocess(a: std.mem.Allocator, source: []const u8, src_name: []const u8, file_index: usize) ![]const u8 {
+    return (try preprocessWithMap(a, source, src_name, file_index)).code;
+}
+
+/// Same as `preprocess`, plus the block-level `.zsxmap` manifest (WP 2.8).
+pub const Result = struct {
+    code: []const u8,
+    map: sourcemap.Map,
+};
+
+pub fn preprocessWithMap(a: std.mem.Allocator, source: []const u8, src_name: []const u8, file_index: usize) !Result {
     // Kept for API compatibility; widget identity is derived from `src_name`
     // (stable across build-list reordering), not the file index (F1).
     _ = file_index;
     const doc = try lossless.Document.init(a, source);
+    // Zig-side scope tracker for expression views (WP 2.7 captures). Blocks are
+    // masked with a balanced `{}` of the same length so brace scopes stay real.
+    const masked = try a.allocSentinel(u8, source.len, 0);
+    @memcpy(masked, source);
+    for (doc.blocks) |blk| {
+        if (!blk.closed or blk.end <= blk.start + 1) continue;
+        masked[blk.start] = '{';
+        @memset(masked[blk.start + 1 .. blk.end - 1], ' ');
+        masked[blk.end - 1] = '}';
+    }
+    var scope_tracker = try zigscope.Tracker.init(a, masked);
     var out = std.array_list.Managed(u8).init(a);
     var preamble_acc = std.array_list.Managed(u8).init(a);
     var needs_std = false;
     var block_idx: usize = 0;
+    var blocks_map = std.array_list.Managed(sourcemap.BlockMap).init(a);
+    var mappings = std.array_list.Managed(sourcemap.Mapping).init(a);
+    var components = std.array_list.Managed([]const u8).init(a);
+    var events = std.array_list.Managed([]const u8).init(a);
+    var elements = std.array_list.Managed(sourcemap.ElementMap).init(a);
     // `cursor` mirrors the byte the pass-through loop has consumed so far. It
     // can run past a segment's start when a block emitted below swallows the
     // optional `;` that directly follows its closing `}`.
@@ -37,9 +65,6 @@ pub fn preprocess(a: std.mem.Allocator, source: []const u8, src_name: []const u8
         const blk = doc.blocks[block_idx];
         block_idx += 1;
         cursor = blk.end;
-        // Mirror the historic scanner: an optional `;` right after the block
-        // is consumed, not passed through.
-        if (cursor < source.len and source[cursor] == ';') cursor += 1;
         if (!blk.closed) return error.ZsxParseError;
 
         // One parser: the tolerant CST with recovery, lowered to the AST
@@ -51,25 +76,287 @@ pub fn preprocess(a: std.mem.Allocator, source: []const u8, src_name: []const u8
         if (block_diags.hasErrors()) return error.ZsxParseError;
         const el = cst.lowerBlock(a, root) catch return error.ZsxParseError;
 
-        const split = try codegen.emitBlock(a, el, src_name, block_idx - 1);
+        const split = try codegen.emitBlockMapped(a, el, src_name, block_idx - 1, source);
         if (try mentionsStd(a, split.code)) needs_std = true;
         try preamble_acc.appendSlice(split.preamble);
+        try sourcemap.collect(a, el, &components, &events, &elements);
 
-        // Strip the leading indent from `out` — the emitted body starts at the
-        // right indent on its own (level=1 in emitBlock).
-        var lead: usize = 0;
-        while (lead < out.items.len and out.items[out.items.len - 1 - lead] == ' ') lead += 1;
-        out.shrinkRetainingCapacity(out.items.len - lead);
-
-        try out.appendSlice(split.code);
+        const generated_start = sourcemap.countLines(out.items) + 1;
+        // WP 2.7: `const v = zsx!{…};`, `foo(zsx!{…})`, `return zsx!{…};`.
+        // Decided from the Zig token immediately before the block; a statement
+        // block keeps the historic lowering and consumes its trailing `;`.
+        const is_expression = try expressionPosition(a, out.items);
+        if (is_expression) {
+            var caps = std.array_list.Managed([]const u8).init(a);
+            try captureNames(a, &scope_tracker, blk.start, split.code, &caps);
+            const name = try std.fmt.allocPrint(a, "ZsxView_{d}", .{block_idx - 1});
+            try preamble_acc.appendSlice(try viewFactory(a, name, split.code, caps.items));
+            try out.appendSlice(try useSite(a, name, caps.items));
+        } else {
+            if (cursor < source.len and source[cursor] == ';') cursor += 1;
+            // Strip the leading indent from `out` — the emitted body starts at
+            // the right indent on its own (level=1 in emitBlock).
+            var lead: usize = 0;
+            while (lead < out.items.len and out.items[out.items.len - 1 - lead] == ' ') lead += 1;
+            out.shrinkRetainingCapacity(out.items.len - lead);
+            const clean = try stripMarkers(a, source, split.code, generated_start - 1, &mappings, sourcemap.lineAt(source, blk.end - 1));
+            try out.appendSlice(clean);
+        }
+        // An expression-position use site has no trailing newline of its own
+        // (its factory lives in the preamble); keep the range non-degenerate.
+        const generated_end = @max(generated_start, sourcemap.countLines(out.items));
+        try blocks_map.append(.{
+            .index = block_idx - 1,
+            .source_start = sourcemap.lineAt(source, blk.start),
+            .source_end = sourcemap.lineAt(source, if (blk.end > 0) blk.end - 1 else 0),
+            .generated_start = generated_start,
+            .generated_end = generated_end,
+        });
     }
 
-    // Hoist preamble above the pass-through body, prepend `std` import if needed.
+    // I1: keep the pass-through body first so generated statements stay on
+    // their `.zsx` lines. Hoisted helpers are container-level declarations, so
+    // they can live at end-of-file without changing line numbers.
     var final = std.array_list.Managed(u8).init(a);
-    if (needs_std and !try importsStd(a, out.items)) try final.appendSlice("const std = @import(\"std\");\n\n");
-    try final.appendSlice(preamble_acc.items);
     try final.appendSlice(out.items);
-    return try final.toOwnedSlice();
+    const with_std = needs_std and !try importsStd(a, out.items);
+    if (with_std or preamble_acc.items.len != 0) {
+        if (final.items.len != 0 and final.items[final.items.len - 1] != '\n') try final.append('\n');
+    }
+    const suffix_base = sourcemap.countLines(final.items);
+    if (with_std) try final.appendSlice("const std = @import(\"std\");\n");
+    const std_lines: usize = if (with_std) 1 else 0;
+    // Preamble markers are stripped only now: expression-view bodies are
+    // embedded in the factory, and each marker still carries its block index.
+    const clean_preamble = try stripMarkers(a, source, preamble_acc.items, suffix_base + std_lines, &mappings, null);
+    try final.appendSlice(clean_preamble);
+
+    const generated_lines = sourcemap.countLines(final.items);
+    return .{
+        .code = try final.toOwnedSlice(),
+        .map = .{
+            .source = src_name,
+            .generated_lines = generated_lines,
+            .blocks = try blocks_map.toOwnedSlice(),
+            .components = try components.toOwnedSlice(),
+            .events = try events.toOwnedSlice(),
+            .elements = try elements.toOwnedSlice(),
+            .mappings = try mappings.toOwnedSlice(),
+        },
+    };
+}
+
+/// True when the Zig token immediately before the block opens an expression
+/// slot (`=`, `return`, `(`, `,`, `:`, `=>`, `[`). Token-based, never a
+/// substring probe.
+fn expressionPosition(a: std.mem.Allocator, prefix: []const u8) !bool {
+    const z = try a.dupeSentinel(u8, prefix, 0);
+    defer a.free(z);
+    var tok = std.zig.Tokenizer.init(z);
+    var last: std.zig.Token.Tag = .eof;
+    while (true) {
+        const t = tok.next();
+        if (t.tag == .eof) break;
+        last = t.tag;
+    }
+    return switch (last) {
+        .equal, .keyword_return, .l_paren, .comma, .colon, .arrow, .l_bracket => true,
+        else => false,
+    };
+}
+
+/// Remove `//@zsxmap:<block>:<off>` marker lines and append one mapping per
+/// remaining line (using the most recent marker). `line_base` is the number of
+/// generated lines before this fragment, so `generated_line` is final.
+fn stripMarkers(
+    a: std.mem.Allocator,
+    source: []const u8,
+    bytes: []const u8,
+    line_base: usize,
+    maps: *std.array_list.Managed(sourcemap.Mapping),
+    align_end: ?usize,
+) ![]const u8 {
+    var out = std.array_list.Managed(u8).init(a);
+    var pos: usize = 0;
+    var newlines: usize = 0;
+    var current_block: ?usize = null;
+    var current_off: usize = 0;
+    while (pos < bytes.len) {
+        const nl = std.mem.indexOfScalarPos(u8, bytes, pos, '\n');
+        const end = nl orelse bytes.len;
+        const line = bytes[pos..end];
+        const trimmed = std.mem.trimStart(u8, line, " \t");
+        if (std.mem.startsWith(u8, trimmed, "//@zsxmap:")) {
+            const rest = trimmed["//@zsxmap:".len..];
+            if (std.mem.indexOfScalar(u8, rest, ':')) |colon| {
+                const block = std.fmt.parseInt(usize, rest[0..colon], 10) catch null;
+                const off = std.fmt.parseInt(usize, rest[colon + 1 ..], 10) catch null;
+                if (block != null and off != null) {
+                    current_block = block;
+                    current_off = off.?;
+                }
+            }
+        } else {
+            var joined = false;
+            if (align_end != null and current_block != null) {
+                const target = sourcemap.lineAt(source, current_off);
+                var current = line_base + newlines + 1;
+                if (target > current) {
+                    var pad = target - current;
+                    while (pad > 0) : (pad -= 1) {
+                        try out.append('\n');
+                        newlines += 1;
+                    }
+                } else while (target < current and newlines > 0) {
+                    // Same source line (or recovery): join onto the previous
+                    // generated line instead of shifting later statements.
+                    _ = out.pop();
+                    newlines -= 1;
+                    try out.append(' ');
+                    joined = true;
+                    current = line_base + newlines + 1;
+                }
+                if (current_block) |block| {
+                    try maps.append(.{
+                        .generated_line = line_base + newlines + 1,
+                        .block_index = block,
+                        .source_line = target,
+                        .source_col = sourcemap.colAt(source, current_off),
+                    });
+                }
+            } else if (current_block) |block| {
+                try maps.append(.{
+                    .generated_line = line_base + newlines + 1,
+                    .block_index = block,
+                    .source_line = sourcemap.lineAt(source, current_off),
+                    .source_col = sourcemap.colAt(source, current_off),
+                });
+            }
+            try out.appendSlice(if (joined) std.mem.trimStart(u8, line, " \t") else line);
+            if (nl != null) {
+                try out.append('\n');
+                newlines += 1;
+            }
+        }
+        pos = if (nl) |n| n + 1 else bytes.len;
+    }
+
+    if (align_end) |last| {
+        // The replaced block loses its final newline to the pass-through
+        // source; end the emitted body on the line before the block's `}`.
+        const want = if (last > line_base + 1) last - line_base - 1 else 0;
+        while (newlines > want) {
+            if (out.items.len == 0 or out.items[out.items.len - 1] != '\n') break;
+            _ = out.pop();
+            newlines -= 1;
+        }
+        while (newlines < want) : (newlines += 1) try out.append('\n');
+    }
+    return out.toOwnedSlice();
+}
+
+/// WP 2.7: an expression-position block becomes a container-level generic
+/// factory plus a value at the use site:
+///
+///     fn ZsxView_0(comptime Ui: type, comptime C: type, comptime Ctx: type) type {
+///         return struct {
+///             ctx: Ctx,
+///             pub fn render(self: @This(), ui: Ui, c: C) void { … }
+///         };
+///     }
+///
+///     const v = ZsxView_0(@TypeOf(ui), @TypeOf(c), @TypeOf(ctx)){ .ctx = ctx };
+///
+/// The factory lives at file scope, so its `ui`/`c` parameters do not shadow
+/// the containing function's parameters (Zig forbids shadowing).
+fn viewFactory(a: std.mem.Allocator, name: []const u8, code: []const u8, caps: []const []const u8) ![]const u8 {
+    var out = std.array_list.Managed(u8).init(a);
+    try writeFmt(a, &out, "fn {s}(comptime Ui: type, comptime C: type, comptime Ctx: type", .{name});
+    for (caps, 0..) |_, i| try writeFmt(a, &out, ", comptime Cap{d}: type", .{i});
+    try out.appendSlice(") type {\n");
+    try out.appendSlice("    return struct {\n");
+    try out.appendSlice("        ctx: Ctx,\n");
+    for (caps, 0..) |cap, i| try writeFmt(a, &out, "        {s}: Cap{d},\n", .{ cap, i });
+    try out.appendSlice("        pub fn render(self: @This(), ui: Ui, c: C) void {\n");
+    try out.appendSlice("            const ctx = self.ctx;\n");
+    for (caps) |cap| try writeFmt(a, &out, "            const {s} = self.{s};\n", .{ cap, cap });
+    if (!try mentionsName(a, code, "ui")) try out.appendSlice("            _ = ui;\n");
+    if (!try mentionsName(a, code, "c")) try out.appendSlice("            _ = c;\n");
+    if (!try mentionsName(a, code, "ctx")) try out.appendSlice("            _ = ctx;\n");
+    try out.appendSlice(code);
+    try out.appendSlice("        }\n");
+    try out.appendSlice("    };\n");
+    try out.appendSlice("}\n\n");
+    return out.toOwnedSlice();
+}
+
+/// Local Zig names in scope at `off` that the emitted body actually reads as
+/// variables (not struct fields) and does not declare itself. These become
+/// capture fields on the generated view factory.
+fn captureNames(
+    a: std.mem.Allocator,
+    tracker: *zigscope.Tracker,
+    off: usize,
+    code: []const u8,
+    out: *std.array_list.Managed([]const u8),
+) !void {
+    var in_scope = std.array_list.Managed([]const u8).init(a);
+    try tracker.collectAt(off, &in_scope);
+    var declared = try zigscope.collectBodyDeclared(a, code);
+    defer declared.deinit();
+    for (in_scope.items) |name| {
+        if (isReserved(name)) continue;
+        if (declared.contains(name)) continue;
+        if (!try mentionsVariable(a, code, name)) continue;
+        try out.append(name);
+    }
+}
+
+fn isReserved(name: []const u8) bool {
+    return std.mem.eql(u8, name, "ui") or std.mem.eql(u8, name, "c") or
+        std.mem.eql(u8, name, "ctx") or std.mem.eql(u8, name, "self");
+}
+
+/// The value constructed at the use site, closing over captured locals.
+fn useSite(a: std.mem.Allocator, name: []const u8, caps: []const []const u8) ![]const u8 {
+    var out = std.array_list.Managed(u8).init(a);
+    try writeFmt(a, &out, "{s}(@TypeOf(ui), @TypeOf(c), @TypeOf(ctx)", .{name});
+    for (caps) |cap| try writeFmt(a, &out, ", @TypeOf({s})", .{cap});
+    try out.appendSlice("){ .ctx = ctx");
+    for (caps) |cap| try writeFmt(a, &out, ", .{s} = {s}", .{ cap, cap });
+    try out.appendSlice(" }");
+    return out.toOwnedSlice();
+}
+
+/// True when `name` is used as a value (identifier not preceded by `.`), so
+/// `ctx.item` never captures an unrelated local named `item`.
+fn mentionsVariable(a: std.mem.Allocator, code: []const u8, name: []const u8) !bool {
+    const z = try a.dupeSentinel(u8, code, 0);
+    defer a.free(z);
+    var tok = std.zig.Tokenizer.init(z);
+    var prev: std.zig.Token.Tag = .eof;
+    while (true) {
+        const t = tok.next();
+        if (t.tag == .eof) return false;
+        if (t.tag == .identifier and prev != .period and
+            std.mem.eql(u8, code[t.loc.start..t.loc.end], name)) return true;
+        prev = t.tag;
+    }
+}
+
+fn writeFmt(a: std.mem.Allocator, out: *std.array_list.Managed(u8), comptime fmt: []const u8, args: anytype) !void {
+    try out.appendSlice(try std.fmt.allocPrint(a, fmt, args));
+}
+
+fn mentionsName(a: std.mem.Allocator, code: []const u8, name: []const u8) !bool {
+    const z = try a.dupeSentinel(u8, code, 0);
+    defer a.free(z);
+    var tok = std.zig.Tokenizer.init(z);
+    while (true) {
+        const t = tok.next();
+        if (t.tag == .eof) return false;
+        if (t.tag == .identifier and std.mem.eql(u8, code[t.loc.start..t.loc.end], name)) return true;
+    }
 }
 
 /// Token-level check: does the generated code reference the `std` namespace
