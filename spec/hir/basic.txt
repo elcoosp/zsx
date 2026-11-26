@@ -1,0 +1,21 @@
+hir v1 spec/hir/basic.zsx block=0
+  id=0x7f44a1661ab81957 static=false span=0..0 deps=ctx.save
+    intrinsic column
+      prop class string "gap-2"
+      id=0xa9f5c3860404095 static=true span=22..27 deps=-
+        text "\n    "
+      id=0x438bae1b2ad8ff12 static=true span=27..27 deps=-
+        intrinsic label
+          id=0x3b4aa568d2d65b3 static=true span=34..39 deps=-
+            text "Hello"
+      id=0x20d1474f235bc1f0 static=true span=47..52 deps=-
+        text "\n    "
+      id=0x425cdb3bfce012e5 static=false span=52..52 deps=ctx.save
+        call Button path=false
+          prop on:click event ctx.save
+          prop variant string "primary"
+          slot content
+            id=0x67a0b7734f549a47 static=true span=98..102 deps=-
+              text "Save"
+      id=0x62a727960b87fe85 static=true span=111..112 deps=-
+        text "\n"
