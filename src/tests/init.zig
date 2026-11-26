@@ -1,0 +1,36 @@
+const std = @import("std");
+const init_mod = @import("../rt/init.zig");
+
+fn find(files: []const init_mod.File, path: []const u8) ?init_mod.File {
+    for (files) |f| if (std.mem.eql(u8, f.path, path)) return f;
+    return null;
+}
+
+test "init: app plan depends on the checkout by relative path" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const files = try init_mod.plan(a, .app, "../..");
+    try std.testing.expect(files.len == 5);
+    const zon = find(files, "build.zig.zon").?;
+    try std.testing.expect(std.mem.indexOf(u8, zon.contents, ".path = \"../..\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, zon.contents, ".name = .app") != null);
+    const build = find(files, "build.zig").?;
+    try std.testing.expect(std.mem.indexOf(u8, build.contents, "zsx.addViews") != null);
+    try std.testing.expect(find(files, "src/main.zig") != null);
+    try std.testing.expect(find(files, "src/views/home.zsx") != null);
+    try std.testing.expect(find(files, "src/stub.zig") != null);
+}
+
+test "init: lib plan builds tests" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const files = try init_mod.plan(a, .lib, "..");
+    const build = find(files, "build.zig").?;
+    try std.testing.expect(std.mem.indexOf(u8, build.contents, "b.addTest") != null);
+    try std.testing.expect(find(files, "src/lib.zig") != null);
+    try std.testing.expect(find(files, "src/main.zig") == null);
+}
