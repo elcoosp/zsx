@@ -14,18 +14,22 @@ lives in `.zig-cache` and is imported by module name.
 
 | Path | Purpose |
 |---|---|
-| `src/rt/parser.zig` | recursive-descent markup parser |
+| `src/rt/ast.zig` | flat AST types consumed by codegen (produced by `cst.lowerBlock`) |
 | `src/rt/preprocess.zig` | scan Zig source for `zsx!{…}` blocks |
 | `src/rt/codegen.zig` | AST → plain Zig emitter |
 | `src/rt/style.zig` | runtime class → `Style` resolver |
 | `src/rt/diag.zig` | structured diagnostics (`ZSX0xxx`, spans) |
 | `src/rt/scan.zig` | tolerant markup tokenizer (tooling front-end) |
-| `src/rt/cst.zig` | markup CST parser with spans and error recovery (M1 slice) |
+| `src/rt/cst.zig` | markup CST parser with spans and error recovery; the only parser |
+| `src/rt/hir.zig` | typed HIR builder, dumps, static/dynamic + deps invariants |
 | `src/rt/astdump.zig` | reviewable lowered-AST dumps (`spec/ast`, fmt equivalence) |
 | `src/rt/checker.zig` | structural checker (`zsx check`) + tooling barrel |
 | `src/rt/fmt.zig` | native formatter (`zsx fmt`) |
+| `src/rt/lsp.zig` | LSP v1 server: stdio framing, diagnostics, formatting, completion/hover |
 | `src/rt/fuzz.zig` | property/mutation fuzz harness for the front-end |
+| `src/rt/sourcemap.zig` | `.zsxmap` manifest + VLQ source map written by `zsx-gen` |
 | `src/rt/lossless.zig` | lossless front-end: typed byte-exact segmentation + re-emission (S1+S2) |
+| `src/rt/zigscope.zig` | lexical Zig scope tracker for expression-view captures |
 | `src/lib/style.zig` | comptime class → `Style` resolver (components) |
 | `src/gen.zig` | `zsx-gen` host executable |
 | `zsx.zig` | `addViews` / `addViewsLocal` build helpers |
@@ -35,13 +39,16 @@ lives in `.zig-cache` and is imported by module name.
 | `src/views/*.zsx` | demo views used by tests and goldens |
 | `src/tests/*.zig` | split test suites (M0 0.6) |
 | `spec/golden/` | committed golden output of `zsx-gen` |
+| `spec/cli/help.txt` | reviewed `zsx --help` snapshot |
 | `spec/grammar/` | RFC-0001 conformance corpus (valid + deliberately invalid fixtures) |
 | `spec/ast/` | CST → AST lowering dump goldens (`.zsx` + `.txt` pairs) |
+| `spec/hir/` | HIR dump goldens (`.zsx` + `.txt` pairs), `zig build hir-golden` |
 | `spec/diagnostics/` | rendered diagnostic snapshot corpus (all codes × context 0–3) |
 | `spec/fuzz/` | saved fuzz crash reproducers (checked in after minimization) |
 | `bench/` | benchmark harness + committed baseline |
 | `tools/` | build-time helper executables (`check-meta`, `golden`, `bench`, `fuzz`) |
 | `docs/adr/` | architecture decision records |
+| `docs/man/zsx.1` | CLI man page (kept in sync with `spec/cli/help.txt`) |
 | `docs/rfc/` | user-facing change proposals |
 | `examples/consumer/` | fetchable-path consumer example |
 | `examples/checker/` | checker-as-library consumer example |
@@ -56,11 +63,16 @@ zig build check-meta        # version / component-count consistency
 zig build check-docs        # required docs exist + relative links resolve
 zig build golden            # diff generated views against spec/golden
 zig build golden -Dupdate-golden   # regenerate goldens (review the diff!)
+zig build hir-golden        # regenerate spec/hir HIR dumps (review the diff!)
 zig build bench-smoke       # fast benchmark sanity check
 zig build fuzz              # 20k fuzz cases (-Dfuzz-iterations/-Dfuzz-seed)
 zig build bench             # full benchmark, writes bench/baseline.json
 zig build zsx -Dcmd=fmt   # run the ZSX CLI
 zig build zsx -Dcmd=check
+zig build zsx -Dcmd=doctor
+zig build zsx -Dcmd=doc -Dcmd-args=Button   # component reference
+zig build zsx -Dcmd=lsp          # language server over stdio
+zig build zsx -Dcmd=build -Dcmd-args="test"   # remapped zig-build wrapper
 zig build build-app-dvui -Dreal=true    # macOS/Linux with SDL3 + freetype
 zig build build-app-nanoui -Dreal=true  # macOS only
 ```
@@ -72,8 +84,7 @@ zig build test && zig build check-meta && zig build golden && zig build bench-sm
 ```
 
 `zsx fmt --check` / `zsx check` are the native Zig implementations (M1/M2)
-and run in CI on every push; the Python scripts under `scripts/` are kept
-only for reference and are no longer invoked.
+and run in CI on every push; the Python formatter/checker scripts are gone.
 
 ## Work loop (binding)
 
