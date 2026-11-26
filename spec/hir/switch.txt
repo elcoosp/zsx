@@ -1,0 +1,27 @@
+hir v1 spec/hir/switch.zsx block=0
+  id=0xdccb88ea06a2c0fe static=false span=0..0 deps=ctx.state
+    intrinsic column
+      id=0xa7f920be779b3ff static=true span=8..13 deps=-
+        text "\n    "
+      id=0x27d1d1b86d67649d static=false span=14..30 deps=ctx.state
+        switch expr="ctx.state"
+          case "on"
+            id=0xa8346ab12774bb63 static=true span=52..65 deps=-
+              text "\n            "
+            id=0xef0c6bf7afa70899 static=true span=65..65 deps=-
+              intrinsic label
+                id=0x5208d1e5ab69d873 static=true span=72..74 deps=-
+                  text "on"
+            id=0x5f15a85a015b8429 static=true span=82..91 deps=-
+              text "\n        "
+          default
+            id=0xde6d205f5996559e static=true span=98..111 deps=-
+              text "\n            "
+            id=0x134363f9eb58293c static=true span=111..111 deps=-
+              intrinsic label
+                id=0xdfbcd6e58a484257 static=true span=118..121 deps=-
+                  text "off"
+            id=0x4abfcf02a14a58f8 static=true span=129..134 deps=-
+              text "\n    "
+      id=0x4fdfd8a2880c98a2 static=true span=143..144 deps=-
+        text "\n"
