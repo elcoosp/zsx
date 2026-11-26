@@ -24,7 +24,7 @@ const CtxWithComponents = struct {
         inline for ([_][]const u8{ "content", "header", "body", "footer" }) |slot_name| {
             if (comptime @hasField(@TypeOf(props), slot_name)) {
                 const f = @field(props, slot_name);
-                f(ui, c, self);
+                @import("shadcn").invokeSlot(f, ui, c, self);
             }
         }
     }
@@ -145,7 +145,7 @@ test "component: content fn receives ctx pointer, can read its fields" {
             inline for ([_][]const u8{ "content", "header", "body", "footer" }) |slot_name| {
                 if (comptime @hasField(@TypeOf(props), slot_name)) {
                     const f = @field(props, slot_name);
-                    f(ui, c_, self);
+                    @import("shadcn").invokeSlot(f, ui, c_, self);
                 }
             }
         }
