@@ -8,6 +8,8 @@
 //! pipeline `zsx check` runs on a failing file. `lossless_1k` covers the
 //! lossless front-end (M1): segment the synthetic file and re-emit it
 //! byte-for-byte (S1 + S2), the round-trip every lossless consumer relies on.
+//! `reparse_5k` covers M3 WP 3.4: one in-block edit shifts existing segments
+//! instead of re-segmenting, against the plan's < 2 ms target.
 //! Instruction counts and per-backend frame costs land in M10.
 
 const std = @import("std");
@@ -16,13 +18,14 @@ const diag = checker.diag;
 const preprocess = checker.preprocess;
 const lossless = checker.lossless;
 
-const Kind = enum { gen, check, fmt, render, lossless };
+const Kind = enum { gen, check, fmt, render, lossless, reparse };
 
 const Case = struct {
     name: []const u8,
     kind: Kind,
     lines: usize,
     iterations: usize,
+    limit_ns: u64 = 0,
     result: ?Metrics = null,
 };
 
@@ -59,6 +62,7 @@ pub fn main(init: std.process.Init) !void {
         try cases.append(.{ .name = "fmt_1k", .kind = .fmt, .lines = 1000, .iterations = 3 });
         try cases.append(.{ .name = "render_1k", .kind = .render, .lines = 1000, .iterations = 3 });
         try cases.append(.{ .name = "lossless_1k", .kind = .lossless, .lines = 1000, .iterations = 3 });
+        try cases.append(.{ .name = "reparse_5k", .kind = .reparse, .lines = 5000, .iterations = 3, .limit_ns = 2_000_000 });
     } else {
         try cases.append(.{ .name = "gen_1k", .kind = .gen, .lines = 1000, .iterations = 10 });
         try cases.append(.{ .name = "gen_10k", .kind = .gen, .lines = 10_000, .iterations = 5 });
@@ -66,6 +70,7 @@ pub fn main(init: std.process.Init) !void {
         try cases.append(.{ .name = "fmt_1k", .kind = .fmt, .lines = 1000, .iterations = 10 });
         try cases.append(.{ .name = "render_1k", .kind = .render, .lines = 1000, .iterations = 10 });
         try cases.append(.{ .name = "lossless_1k", .kind = .lossless, .lines = 1000, .iterations = 10 });
+        try cases.append(.{ .name = "reparse_5k", .kind = .reparse, .lines = 5000, .iterations = 10, .limit_ns = 2_000_000 });
     }
     const case_slice = cases.items;
 
@@ -73,6 +78,15 @@ pub fn main(init: std.process.Init) !void {
     try json.appendSlice("{\n  \"schema\": 1,\n  \"metric\": \"wall_ns\",\n  \"cases\": {\n");
     for (case_slice, 0..) |*c, idx| {
         const src = if (c.kind == .render) try syntheticBroken(a, c.lines) else try synthetic(a, c.lines);
+        var reparse_old: ?lossless.Document = null;
+        var reparse_new: []const u8 = src;
+        var reparse_edit: lossless.Edit = undefined;
+        if (c.kind == .reparse) {
+            reparse_old = try lossless.Document.init(a, src);
+            const target = try editTarget(a, src);
+            reparse_new = target.src;
+            reparse_edit = target.edit;
+        }
         var best: u64 = std.math.maxInt(u64);
         var out_len: usize = 0;
         var diag_count: usize = 0;
@@ -110,6 +124,12 @@ pub fn main(init: std.process.Init) !void {
                     if (!std.mem.eql(u8, rendered, src)) return error.BenchFailed;
                     work = doc.blocks.len;
                 },
+                .reparse => {
+                    const doc = try lossless.Document.reparse(&reparse_old.?, a, reparse_new, reparse_edit);
+                    const rendered = try doc.render(a);
+                    if (!std.mem.eql(u8, rendered, reparse_new)) return error.BenchFailed;
+                    work = doc.blocks.len;
+                },
             }
             const t1 = std.Io.Clock.Timestamp.now(io, .awake);
             const ns: u64 = @intCast(@max(0, t0.durationTo(t1).raw.nanoseconds));
@@ -118,8 +138,13 @@ pub fn main(init: std.process.Init) !void {
                 .gen => out_len = work,
                 .check => diag_count = work,
                 .lossless => out_len = src.len,
+                .reparse => out_len = reparse_new.len,
                 .fmt, .render => out_len = work,
             }
+        }
+        if (c.limit_ns != 0 and best > c.limit_ns) {
+            std.debug.print("bench: {s} missed target ({d} ns > {d} ns)\n", .{ c.name, best, c.limit_ns });
+            return error.BenchTargetMissed;
         }
         // `gen` is validated inside the timing loop above (`try preprocess`),
         // so a generator failure already aborts the bench run with the real
@@ -129,7 +154,7 @@ pub fn main(init: std.process.Init) !void {
 
         try json.appendSlice(if (idx == 0) "" else ",\n");
         const line = switch (c.kind) {
-            .gen, .fmt, .render, .lossless => try std.fmt.allocPrint(
+            .gen, .fmt, .render, .lossless, .reparse => try std.fmt.allocPrint(
                 a,
                 "    \"{s}\": {{ \"input_lines\": {d}, \"input_bytes\": {d}, \"output_bytes\": {d}, \"ns\": {d}, \"mb_per_s\": {d:.2} }}",
                 .{ c.name, c.lines, src.len, out_len, best, mb_per_s },
@@ -147,6 +172,7 @@ pub fn main(init: std.process.Init) !void {
             .fmt => "fmt",
             .render => "render",
             .lossless => "lossless",
+            .reparse => "reparse",
         };
         std.debug.print("bench: {s}  {s}  {d} lines  {d} ns  {d:.2} MB/s\n", .{ c.name, label, c.lines, best, mb_per_s });
     }
@@ -161,6 +187,20 @@ pub fn main(init: std.process.Init) !void {
     } else {
         try std.Io.File.stdout().writeStreamingAll(io, json.items);
     }
+}
+
+/// Build a 5k-scale source with a tiny edit inside a block body. Returned
+/// `src` is the post-edit document; `edit` is the single replacement.
+fn editTarget(a: std.mem.Allocator, src: []const u8) !struct { src: []const u8, edit: lossless.Edit } {
+    const needle = ">row<";
+    const at = std.mem.indexOf(u8, src, needle) orelse return error.BenchFailed;
+    const start = at + 1;
+    const inserted = "rowX";
+    var out = std.array_list.Managed(u8).init(a);
+    try out.appendSlice(src[0..start]);
+    try out.appendSlice(inserted);
+    try out.appendSlice(src[start + "row".len ..]);
+    return .{ .src = try out.toOwnedSlice(), .edit = .{ .start = start, .end = start + "row".len, .inserted_len = inserted.len } };
 }
 
 fn synthetic(a: std.mem.Allocator, lines: usize) ![]const u8 {
