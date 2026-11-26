@@ -1,9 +1,8 @@
 //! Tolerant tokenizer for the markup inside a `zsx!{ ... }` block.
 //!
-//! `src/rt/parser.zig` is fail-fast: the first problem aborts parsing and the
-//! caller only gets a bare `error.ZsxParseError`. Tooling needs the opposite
-//! contract — recover, tokenize as much as possible, and keep byte offsets so
-//! diagnostics can point at the source. This scanner is that seam:
+//! The CST parser needs a contract that recovers, tokenizes as much as
+//! possible, and keeps byte offsets so diagnostics can point at the source.
+//! This scanner is that seam:
 //!
 //! - never fails; unparseable input becomes a `junk` token with a message;
 //! - every token carries absolute file offsets (`off`/`end`) so `diag.zig`
