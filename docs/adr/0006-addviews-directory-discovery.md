@@ -32,9 +32,9 @@ two-entry list. Finding F12 called this out. The master plan's v2 API asks for
   and `zig build golden` include it after the configure re-run.
 - Directory metadata (not contents) is tracked, so content edits do not rerun
   configure; the generator's own input dependency handles those.
-- Discovery is non-recursive; nested view trees can pass multiple `.dir`
-  values? Not yet — `.exclude` plus `.paths` covers current needs, and a
-  recursive option is a future addition.
+- Discovery is non-recursive by default; `Options.recursive = true` (added in
+  ADR 0007) walks nested directories while keeping module names = file stems.
+  Duplicate stems are rejected by the consumer, not silently renamed.
 - `zsx-gen` still receives `--file-index` positionally; sorting keeps IDs and
   goldens stable across filesystem iteration order.
 
