@@ -23,15 +23,15 @@ pub fn build(b: *std.Build) void {
     const test_mod = b.createModule(.{ .root_source_file = b.path("src/root.zig"), .target = target, .optimize = optimize });
     test_mod.addImport("shadcn", shadcn_mod);
     for (views) |v| test_mod.addImport(v.name, v.module);
-    const rt_parser_test = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/rt/parser.zig"),
+    const callback_test = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("src/lib/callback.zig"),
         .target = target,
         .optimize = optimize,
     }) });
 
     const test_step = b.step("test", "Run unit tests");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = test_mod })).step);
-    test_step.dependOn(&b.addRunArtifact(rt_parser_test).step);
+    test_step.dependOn(&b.addRunArtifact(callback_test).step);
 
     const hello_mod = b.createModule(.{ .root_source_file = b.path("src/hello.zig"), .target = target, .optimize = optimize });
     hello_mod.addImport("shadcn", shadcn_mod);
@@ -115,13 +115,19 @@ pub fn build(b: *std.Build) void {
     run_check_meta.addArg(".");
     b.step("check-meta", "Fail when version/metadata drift").dependOn(&run_check_meta.step);
 
+    const check_docs_mod = b.createModule(.{
+        .root_source_file = b.path("tools/check_docs.zig"),
+        .target = b.graph.host,
+        .optimize = .ReleaseFast,
+    });
+    check_docs_mod.addImport("diag", b.createModule(.{
+        .root_source_file = b.path("src/rt/diag.zig"),
+        .target = b.graph.host,
+        .optimize = .ReleaseFast,
+    }));
     const check_docs_exe = b.addExecutable(.{
         .name = "zsx-check-docs",
-        .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/check_docs.zig"),
-            .target = b.graph.host,
-            .optimize = .ReleaseFast,
-        }),
+        .root_module = check_docs_mod,
     });
     const run_check_docs = b.addRunArtifact(check_docs_exe);
     run_check_docs.setCwd(b.path("."));
@@ -157,6 +163,17 @@ pub fn build(b: *std.Build) void {
     }
     run_golden.has_side_effects = true;
     b.step("golden", "Diff generated views against spec/golden").dependOn(&run_golden.step);
+
+    const hir_golden_mod = b.createModule(.{
+        .root_source_file = b.path("src/rt/hir_golden.zig"),
+        .target = b.graph.host,
+        .optimize = .ReleaseFast,
+    });
+    const hir_golden_exe = b.addExecutable(.{ .name = "zsx-hir-golden", .root_module = hir_golden_mod });
+    const run_hir_golden = b.addRunArtifact(hir_golden_exe);
+    run_hir_golden.setCwd(b.path("."));
+    run_hir_golden.has_side_effects = true;
+    b.step("hir-golden", "Regenerate spec/hir/*.txt HIR dumps").dependOn(&run_hir_golden.step);
 
     const bench_mod = b.createModule(.{
         .root_source_file = b.path("tools/bench.zig"),
