@@ -53,6 +53,29 @@ test {
     _ = @import("tests/ast_lowering.zig");
     // M1 WP 1.8: rendered diagnostic snapshots.
     _ = @import("tests/diagnostics_snapshot.zig");
+    // M2 WP 2.8: block-level `.zsxmap` manifest.
+    _ = @import("tests/sourcemap.zig");
     // M1 WP 1.9: property/mutation fuzz smoke.
     _ = @import("tests/fuzz.zig");
+    // M3 WP 3.3: LSP session + stdio framing.
+    _ = @import("rt/lsp.zig");
+    // M3 WP 3.1: CLI help snapshot + man page.
+    _ = @import("tests/cli_help.zig");
+    // M2 WP 2.7: lexical scope tracking for expression-view captures.
+    _ = @import("rt/zigscope.zig");
+    // M2 WP 2.1: typed HIR builder + dump goldens.
+    _ = @import("tests/hir.zig");
+}
+
+test {
+    _ = @import("tests/remap.zig");
+}
+test {
+    _ = @import("tests/doctor.zig");
+}
+test {
+    _ = @import("tests/init.zig");
+}
+test {
+    _ = @import("tests/explain.zig");
 }
