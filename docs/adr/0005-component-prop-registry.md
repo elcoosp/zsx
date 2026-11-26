@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-14
-- Work package: M2 WP 2.5 (first slice)
+- Work package: M2 WP 2.5 (slices 1–3)
 
 ## Context
 
@@ -33,6 +33,11 @@ type) which is a larger, separate change.
    check`.
 5. The table is the single source of truth: the checker, `zsx-gen` and future
    tooling consume it; a unit test pins the lookup/accept/suggest behaviour.
+6. **Third slice:** components without events or slots take concrete
+   `*Props` structs (`BadgeProps`, `HeadingProps`, `InputProps`, …) instead of
+   `props: anytype`. Generated `.{}` literals infer those types, so a field the
+   registry accepts but the struct lacks is now a Zig compile error. Slot and
+   event components keep `anytype` until their callables are type-erased.
 
 ## Consequences
 
@@ -48,8 +53,8 @@ type) which is a larger, separate change.
 
 ## Deferred
 
-- `Component.Props` values in generated code and removal of `anytype` props
-  (M2 gate item 2.5).
+- A `Button`-style typed props path once comptime class validation moves into
+  the registry.
 - Required-prop validation: it needs child/slot knowledge to avoid flagging
   `text` on components that receive their text from children.
 - Prop manifests for LSP completion (WP 3.3) consume this table later.
