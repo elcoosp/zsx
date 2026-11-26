@@ -1,0 +1,8 @@
+<column>
+    {switch ctx.state}
+        {:case "on"}
+            <label>on</label>
+        {:else}
+            <label>off</label>
+    {/switch}
+</column>
