@@ -6,7 +6,7 @@
 //! `parse(fmt(x)) ≅ parse(x)` without comparing raw whitespace.
 
 const std = @import("std");
-const ast = @import("parser.zig");
+const ast = @import("ast.zig");
 
 /// Full dump: every child, including whitespace-only text.
 pub fn dump(a: std.mem.Allocator, el: ast.Element) ![]u8 {
