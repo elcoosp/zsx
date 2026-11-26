@@ -1,0 +1,12 @@
+hir v1 spec/hir/slots.zsx block=0
+  id=0x3dba680ac90e6abc static=false span=0..0 deps=-
+    call Card path=false
+      slot body
+        id=0xe923ce0d24892620 static=true span=29..38 deps=-
+          text "\n        "
+        id=0xeb831e5439c3b57b static=true span=38..38 deps=-
+          intrinsic label
+            id=0x978767f52cffc74b static=true span=45..49 deps=-
+              text "body"
+        id=0xfca3c30a6067eadb static=true span=57..62 deps=-
+          text "\n    "
