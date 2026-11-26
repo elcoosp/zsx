@@ -1,6 +1,7 @@
 //! `zig build check-docs` — required docs exist and relative links resolve.
 
 const std = @import("std");
+const diag = @import("diag");
 
 const required = [_][]const u8{
     "AGENTS.md",
@@ -36,12 +37,21 @@ pub fn main(init: std.process.Init) !void {
         };
     }
 
+    inline for (@typeInfo(diag.Code).@"enum".field_values) |v| {
+        const rel = try std.fmt.allocPrint(a, "docs/errors/ZSX{d:0>4}.md", .{v});
+        dir.access(io, try std.fs.path.join(a, &.{ root, rel }), .{}) catch {
+            std.debug.print("check-docs: missing error page {s}\n", .{rel});
+            ok = false;
+        };
+    }
+
     var files = std.array_list.Managed([]const u8).init(a);
     try files.append("AGENTS.md");
     try files.append("docs/STATE.md");
     try files.append("docs/ZSX_MASTER_PLAN.md");
     try collectMarkdown(a, io, dir, root, "docs/adr", &files);
     try collectMarkdown(a, io, dir, root, "docs/rfc", &files);
+    try collectMarkdown(a, io, dir, root, "docs/errors", &files);
 
     for (files.items) |rel| {
         const path = try std.fs.path.join(a, &.{ root, rel });
