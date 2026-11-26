@@ -210,6 +210,7 @@ pub const StubDvui = struct {
         gap: ?f32 = null,
         expand: ?Expand = null,
         id_extra: ?usize = null,
+        min_size_content: ?Rect = null,
     };
     pub const BoxWidget = struct {
         ended: bool = false,
@@ -233,6 +234,7 @@ pub const StubDvui = struct {
     var _last_button_padding: ?Rect = null;
     var _last_button_radius: ?f32 = null;
     var _queued_clicks: usize = 0;
+    var _queued_changes: usize = 0;
 
     pub fn buttonsRendered() usize {
         return _buttons_rendered;
@@ -261,10 +263,23 @@ pub const StubDvui = struct {
     pub fn queue_click() void {
         _queued_clicks += 1;
     }
+    /// Make the next stateful widget (checkbox, toggle, slider) report a
+    /// change, so `on:change` handlers can be exercised headlessly.
+    pub fn queue_change() void {
+        _queued_changes += 1;
+    }
+    fn takeChange() bool {
+        if (_queued_changes > 0) {
+            _queued_changes -= 1;
+            return true;
+        }
+        return false;
+    }
     pub fn resetCounters() void {
         _buttons_rendered = 0;
         _labels_rendered = 0;
         _queued_clicks = 0;
+        _queued_changes = 0;
         _last_button_padding = null;
         _last_button_radius = null;
         _text_entries_rendered = 0;
@@ -304,13 +319,15 @@ pub const StubDvui = struct {
         _text_areas_rendered += 1;
     }
 
-    pub fn checkbox(src: anytype, title: []const u8, value: *bool, opts: anytype) bool {
+    pub const SliderInitOptions = struct { fraction: *f32 };
+
+    pub fn checkbox(src: anytype, value: *bool, title: []const u8, opts: anytype) bool {
         _ = src;
         _ = title;
         _ = value;
         _ = opts;
         _checkboxes_rendered += 1;
-        return false;
+        return takeChange();
     }
 
     pub fn progress(src: anytype, value: f32, opts: anytype) void {
@@ -326,12 +343,12 @@ pub const StubDvui = struct {
         _dividers_rendered += 1;
     }
 
-    pub fn slider(src: anytype, value: *f32, opts: anytype) bool {
+    pub fn slider(src: anytype, init: SliderInitOptions, opts: anytype) bool {
         _ = src;
-        _ = value;
+        _ = init;
         _ = opts;
         _sliders_rendered += 1;
-        return false;
+        return takeChange();
     }
     pub fn toggle(src: anytype, label: []const u8, value: *bool, opts: anytype) bool {
         _ = src;
@@ -339,7 +356,7 @@ pub const StubDvui = struct {
         _ = value;
         _ = opts;
         _toggles_rendered += 1;
-        return false;
+        return takeChange();
     }
 
     pub fn skeleton(src: anytype, opts: anytype) void {
