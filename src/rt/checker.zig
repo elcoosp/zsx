@@ -1,11 +1,10 @@
-//! Structural checker for `.zsx` files — the native replacement for
-//! `scripts/zsx-check.py` (master-plan WP 1.7, first slice).
+//! Structural checker for `.zsx` files (master-plan WP 1.7, first slice).
 //!
 //! The checker validates structure without compiling: balanced tags, matched
 //! control flow, `{:else}`/`{:case}` placement, unknown-class warnings and
 //! legacy-alias warnings. It never aborts on the first problem — the tolerant
 //! scanner (`scan.zig`) recovers, so one bad element no longer hides every
-//! later diagnostic, the way the fail-fast `parser.zig` used to.
+//! later diagnostic.
 //!
 //! Diagnostics are `diag.Diagnostic` values with stable `ZSX0xxx` codes; the
 //! CLI decides how to render them. The class table is not duplicated here:
@@ -65,6 +64,10 @@ pub const Options = struct {
     /// Run the lint pass (WP 1.7): unused loop bindings, empty loop bodies,
     /// text directly inside layout containers. Warnings only.
     check_lints: bool = true,
+    /// Parse the Zig side of a whole `.zsx` file (blocks replaced by `{}`) and
+    /// report syntax errors at their `.zsx` offsets (WP 1.4). Off by default
+    /// because `checkSource` is also used on detached markup fragments.
+    check_zig_syntax: bool = false,
 };
 
 const TagFrame = struct {
@@ -108,6 +111,36 @@ pub fn checkSource(a: std.mem.Allocator, source: []const u8, src_name: []const u
         if (d.severity == .warning and ignoredByDirective(source, blocks, d.offset, d.code)) {
             _ = list.items.orderedRemove(i);
         } else i += 1;
+    }
+    if (opts.check_zig_syntax) {
+        try checkZigSyntax(a, source, blocks, idx, src_name, list);
+    }
+}
+
+/// Parse the Zig side of a whole `.zsx` file with each `zsx!{…}` block
+/// replaced by a same-length, balanced `{}` so byte offsets still map to the
+/// original source. This surfaces real Zig syntax errors at `.zsx` lines
+/// instead of waiting for the generated file to fail (WP 1.4). Only syntax is
+/// checked; name resolution and types stay with the Zig compiler.
+fn checkZigSyntax(a: std.mem.Allocator, source: []const u8, blocks: []const preprocess.Block, idx: diag.LineIndex, src_name: []const u8, list: *diag.List) !void {
+    // An unclosed block cannot be masked without losing the rest of the Zig
+    // grammar; the markup checker already reports it, so do not pile a
+    // misleading Zig error on top.
+    for (blocks) |b| if (!b.closed) return;
+    const copy = try a.dupeSentinel(u8, source, 0);
+    for (blocks) |b| {
+        if (b.end <= b.start + 1) continue;
+        copy[b.start] = '{';
+        var p = b.start + 1;
+        while (p + 1 < b.end) : (p += 1) copy[p] = ' ';
+        copy[b.end - 1] = '}';
+    }
+    var tree = try std.zig.Ast.parse(a, copy, .{});
+    defer tree.deinit(a);
+    for (tree.errors) |e| {
+        if (e.is_note) continue;
+        const off: usize = @intCast(tree.tokenStart(e.token));
+        try list.err(idx, src_name, off, 1, .zig_syntax, "invalid Zig syntax: {s}", .{@tagName(e.tag)});
     }
 }
 
@@ -294,12 +327,34 @@ pub fn checkMarkup(a: std.mem.Allocator, markup: []const u8, base: usize, idx: d
 fn checkProps(a: std.mem.Allocator, idx: diag.LineIndex, src_name: []const u8, ot: scan.OpenTag, list: *diag.List) !void {
     const comp = registry.find(ot.tag) orelse return;
     for (ot.attrs) |attr| {
-        if (registry.accepts(comp, attr.name)) continue;
-        if (registry.suggest(comp, attr.name)) |suggestion| {
-            const help = try std.fmt.allocPrint(a, "did you mean `{s}`?", .{suggestion});
-            try list.errHelp(idx, src_name, attr.off, attr.name.len, .unknown_prop, "unknown prop '{s}' on <{s}>", .{ attr.name, ot.tag }, help);
-        } else {
-            try list.err(idx, src_name, attr.off, attr.name.len, .unknown_prop, "unknown prop '{s}' on <{s}>", .{ attr.name, ot.tag });
+        if (!registry.accepts(comp, attr.name)) {
+            if (registry.suggest(comp, attr.name)) |suggestion| {
+                const help = try std.fmt.allocPrint(a, "did you mean `{s}`?", .{suggestion});
+                try list.errHelp(idx, src_name, attr.off, attr.name.len, .unknown_prop, "unknown prop '{s}' on <{s}>", .{ attr.name, ot.tag }, help);
+            } else {
+                try list.err(idx, src_name, attr.off, attr.name.len, .unknown_prop, "unknown prop '{s}' on <{s}>", .{ attr.name, ot.tag });
+            }
+            continue;
+        }
+        // WP 2.5: closed string props reject typos instead of silently using
+        // the component's default style. Empty values keep meaning "default".
+        const vals = registry.enumValues(comp, attr.name) orelse continue;
+        switch (attr.value) {
+            .string => |v| {
+                if (v.len == 0) continue;
+                var ok = false;
+                for (vals) |allowed| if (std.mem.eql(u8, allowed, v)) {
+                    ok = true;
+                };
+                if (ok) continue;
+                if (registry.suggestValue(vals, v)) |suggestion| {
+                    const help = try std.fmt.allocPrint(a, "did you mean `{s}`?", .{suggestion});
+                    try list.errHelp(idx, src_name, attr.off, attr.name.len + 1 + v.len + 2, .invalid_prop_value, "invalid value '{s}' for prop '{s}' on <{s}>", .{ v, attr.name, ot.tag }, help);
+                } else {
+                    try list.err(idx, src_name, attr.off, attr.name.len + 1 + v.len + 2, .invalid_prop_value, "invalid value '{s}' for prop '{s}' on <{s}>", .{ v, attr.name, ot.tag });
+                }
+            },
+            else => {},
         }
     }
 }
