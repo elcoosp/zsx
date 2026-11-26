@@ -251,3 +251,26 @@ test "shadcn-lib-file: Button on_click not fired without queue" {
     demo.view(A, &c, &ctx);
     try std.testing.expect(!ctx.save_called);
 }
+
+test "typed props: defaults keep generated literals valid" {
+    const sh = @import("shadcn");
+    const badge: sh.BadgeProps = .{};
+    try std.testing.expectEqualStrings("", badge.text);
+    try std.testing.expectEqualStrings("", badge.color);
+    const heading: sh.HeadingProps = .{};
+    try std.testing.expectEqual(@as(u32, 2), heading.size);
+    const skeleton: sh.SkeletonProps = .{};
+    try std.testing.expectEqual(@as(f32, 200), skeleton.width);
+    const alert: sh.AlertProps = .{};
+    try std.testing.expectEqualStrings("info", alert.variant);
+    const divider: sh.DividerProps = .{ .id_extra = 7 };
+    try std.testing.expectEqual(@as(?usize, 7), divider.id_extra);
+    const card: sh.CardProps = .{};
+    try std.testing.expect(!card.content.isSet());
+    var checked = false;
+    const checkbox: sh.CheckboxProps = .{ .checked = &checked };
+    try std.testing.expect(!checkbox.on_change.isSet());
+    var selected: usize = 0;
+    const tabs: sh.TabsProps = .{ .selected = &selected };
+    try std.testing.expect(!tabs.content.isSet());
+}
