@@ -16,8 +16,8 @@ Three invariants:
 
 ### Parser and AST
 
-- `src/rt/parser.zig`: recursive-descent parser.
-- `Element`, `Attribute`, `AttributeValue`, `Child` live in `src/rt/parser.zig`.
+- `src/rt/cst.zig`: recovery-capable parser (the only parser).
+- `Element`, `Attribute`, `AttributeValue`, `Child` live in `src/rt/ast.zig`.
 
 
 ### Emitter
@@ -140,7 +140,7 @@ See "Shipped — Named slots."
 ### G — Editor tooling
 
 - `.zsx` syntax highlighting via tree-sitter grammar
-- LSP completion for component props
+- LSP completion for component props, classes, slots and events (SHIPPED)
 - `zsx fmt` for `.zsx` files
 
 Lower priority than the core pipeline. Zig highlighting works today for the outer Zig; markup inside `zsx!{ }` gets no special treatment.
