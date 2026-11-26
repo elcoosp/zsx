@@ -1,0 +1,5 @@
+<Card>
+    <Slot name="body">
+        <label>body</label>
+    </Slot>
+</Card>
