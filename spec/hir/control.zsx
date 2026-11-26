@@ -1,0 +1,12 @@
+<column>
+    {if ctx.show}
+        <label>{ctx.title}</label>
+    {:else}
+        <label>hidden</label>
+    {/if}
+    {for ctx.items as item}
+        <label>{item}</label>
+    {:empty}
+        <label>none</label>
+    {/for}
+</column>
