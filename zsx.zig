@@ -21,18 +21,55 @@
 
 const std = @import("std");
 
-pub const View = struct { name: []const u8, module: *std.Build.Module };
+pub const View = struct {
+    name: []const u8,
+    module: *std.Build.Module,
+    /// Block-level `.zsxmap` (WP 2.8): source↔generated lines plus the
+    /// component/event manifest. `null` only when the generator is invoked
+    /// outside `addViews`.
+    map: ?std.Build.LazyPath = null,
+};
+
+/// Zero-allocation event callback: two pointers by value, no closure
+/// allocation. `Callback(T).init(ctx, f)` then `.call(arg)`.
+pub const Callback = @import("src/lib/callback.zig").Callback;
 
 pub const NamedImport = struct { name: []const u8, module: *std.Build.Module };
+
+/// Lowering strategy (master-plan §3.4). Only `immediate` is implemented in
+/// 0.4; the enum and the `--strategy` hand-off exist so `static_html` and
+/// `retained` can land without a breaking API change (WP 2.10).
+pub const Strategy = enum {
+    immediate,
+    // static_html,
+    // retained,
+
+    pub fn name(self: Strategy) []const u8 {
+        return @tagName(self);
+    }
+};
+
+/// One explicitly configured view. `paths`/`dir` use `Options.strategy`;
+/// entries here override it per view.
+pub const ViewConfig = struct {
+    path: []const u8,
+    strategy: Strategy = .immediate,
+};
 
 pub const Options = struct {
     /// Explicit view paths. Combine with `dir` if needed; both are merged.
     paths: []const []const u8 = &.{},
-    /// Directory scanned for `*.zsx` files at configure time (non-recursive).
-    /// Adding a view then needs no `build.zig` edit (WP 2.10).
+    /// Per-view configuration merged with `paths`/`dir` (WP 2.10).
+    views: []const ViewConfig = &.{},
+    /// Directory scanned for `*.zsx` files at configure time. Adding a view
+    /// then needs no `build.zig` edit (WP 2.10).
     dir: ?[]const u8 = null,
+    /// Recurse into subdirectories of `dir`.
+    recursive: bool = false,
     /// File names (not paths) to skip when scanning `dir`.
     exclude: []const []const u8 = &.{},
+    /// Default strategy for `paths`/`dir` discovery.
+    strategy: Strategy = .immediate,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
     imports: []const NamedImport = &.{},
@@ -77,6 +114,30 @@ pub const cost = @import("src/rt/cost.zig");
 /// `  help:` line and the annotated source snippet with a caret span. The
 /// implementation behind `zsx check` output.
 pub const render = checker.render;
+
+/// Block-level `.zsxmap` manifest (WP 2.8): source↔generated line ranges and
+/// the component/event list for a view. Serialized by `zsx-gen --map`.
+pub const sourcemap = @import("src/rt/sourcemap.zig");
+
+/// Compiler-diagnostic remapping behind `zsx build` (M3 WP 3.2): recognizes
+/// generated cache files by their trailing header and maps line/column through
+/// the sibling `.zsxmap` (falling back to I1 line identity).
+pub const remap = @import("src/rt/remap.zig");
+
+/// Diagnostic-code documentation behind `zsx explain` (M3 WP 3.9): parses
+/// `ZSX0xxx` spellings and reads `docs/errors/ZSXxxxx.md`.
+pub const explain = @import("src/rt/explain.zig");
+
+/// Environment probes behind `zsx doctor` (M3 WP 3.8): Zig version policy,
+/// optional ZLS/SDL3/editor checks, and a deterministic report renderer.
+pub const doctor = @import("src/rt/doctor.zig");
+
+/// Typed HIR over lowered markup (M2 WP 2.1, first slice): structural nodes
+/// (`intrinsic`, `call`, `text`, `expr`, `fragment`, `if_`, `for_`, `switch_`),
+/// stable content-addressed IDs, sorted coarse `ctx.*` dependencies, slots,
+/// and a reviewable `dump` used by `spec/hir` goldens. Build from markup with
+/// `hir.buildMarkup(a, markup, name, block)`.
+pub const hir = @import("src/rt/hir.zig");
 
 /// Lossless front-end for `.zsx` sources (spikes S1 + S2): one string-, char-
 /// and comment-aware pass partitions a file into typed byte-exact segments
@@ -128,10 +189,25 @@ pub fn addViews(b: *std.Build, opts: Options) []View {
 /// `Options.dir` and for consumers that need the same list elsewhere (e.g. to
 /// feed golden tests).
 pub fn discoverViews(b: *std.Build, dir: []const u8, exclude: []const []const u8) []const []const u8 {
-    // Re-run the configure phase when a file is added/removed in `dir`, so a
-    // new view needs no `build.zig` edit (WP 2.10).
+    return discoverViewsRecursive(b, dir, exclude, false);
+}
+
+/// Same as `discoverViews`, optionally walking subdirectories. Paths are
+/// sorted for deterministic module ordering; `exclude` matches file names at
+/// any depth. The configure phase re-runs when `dir` changes (WP 2.10).
+pub fn discoverViewsRecursive(b: *std.Build, dir: []const u8, exclude: []const []const u8, recursive: bool) []const []const u8 {
     b.dependOnDirectoryMetadata(b.path(dir));
     var list = std.array_list.Managed([]const u8).init(b.allocator);
+    walkViews(b, dir, exclude, recursive, &list);
+    std.mem.sort([]const u8, list.items, {}, struct {
+        fn lt(_: void, a: []const u8, c: []const u8) bool {
+            return std.mem.lessThan(u8, a, c);
+        }
+    }.lt);
+    return list.toOwnedSlice() catch @panic("OOM");
+}
+
+fn walkViews(b: *std.Build, dir: []const u8, exclude: []const []const u8, recursive: bool, list: *std.array_list.Managed([]const u8)) void {
     const io = b.graph.io;
     const d = std.Io.Dir.cwd().openDir(io, dir, .{ .iterate = true }) catch |e| {
         std.debug.print("zsx: cannot scan view dir '{s}': {any}\n", .{ dir, e });
@@ -143,6 +219,16 @@ pub fn discoverViews(b: *std.Build, dir: []const u8, exclude: []const []const u8
         std.debug.print("zsx: cannot scan view dir '{s}': {any}\n", .{ dir, e });
         @panic("zsx: view dir scan failed");
     }) |entry| {
+        const full = std.fs.path.join(b.allocator, &.{ dir, entry.name }) catch @panic("OOM");
+        if (entry.kind == .directory) {
+            if (recursive) {
+                // Track each nested directory too: adding a file there changes
+                // that directory's metadata, not the root's.
+                b.dependOnDirectoryMetadata(b.path(full));
+                walkViews(b, full, exclude, recursive, list);
+            }
+            continue;
+        }
         if (entry.kind != .file) continue;
         if (!std.mem.endsWith(u8, entry.name, ".zsx")) continue;
         var skip = false;
@@ -150,30 +236,28 @@ pub fn discoverViews(b: *std.Build, dir: []const u8, exclude: []const []const u8
             if (std.mem.eql(u8, ex, entry.name)) skip = true;
         }
         if (skip) continue;
-        const full = std.fs.path.join(b.allocator, &.{ dir, entry.name }) catch @panic("OOM");
         list.append(full) catch @panic("OOM");
     }
-    std.mem.sort([]const u8, list.items, {}, struct {
-        fn lt(_: void, a: []const u8, c: []const u8) bool {
-            return std.mem.lessThan(u8, a, c);
-        }
-    }.lt);
-    return list.toOwnedSlice() catch @panic("OOM");
 }
 
-fn resolvePaths(b: *std.Build, opts: Options) []const []const u8 {
-    var list = std.array_list.Managed([]const u8).init(b.allocator);
-    list.appendSlice(opts.paths) catch @panic("OOM");
+const ResolvedView = struct { path: []const u8, strategy: Strategy };
+
+fn resolvePaths(b: *std.Build, opts: Options) []const ResolvedView {
+    var list = std.array_list.Managed(ResolvedView).init(b.allocator);
+    for (opts.paths) |p| list.append(.{ .path = p, .strategy = opts.strategy }) catch @panic("OOM");
+    for (opts.views) |v| list.append(.{ .path = v.path, .strategy = v.strategy }) catch @panic("OOM");
     if (opts.dir) |dir| {
-        for (discoverViews(b, dir, opts.exclude)) |p| list.append(p) catch @panic("OOM");
+        for (discoverViewsRecursive(b, dir, opts.exclude, opts.recursive)) |p| {
+            list.append(.{ .path = p, .strategy = opts.strategy }) catch @panic("OOM");
+        }
     }
     if (list.items.len == 0) {
-        std.debug.print("zsx: addViews needs `paths` and/or `dir`\n", .{});
+        std.debug.print("zsx: addViews needs `paths`, `views` and/or `dir`\n", .{});
         @panic("zsx: no views configured");
     }
-    std.mem.sort([]const u8, list.items, {}, struct {
-        fn lt(_: void, a: []const u8, c: []const u8) bool {
-            return std.mem.lessThan(u8, a, c);
+    std.mem.sort(ResolvedView, list.items, {}, struct {
+        fn lt(_: void, a: ResolvedView, c: ResolvedView) bool {
+            return std.mem.lessThan(u8, a.path, c.path);
         }
     }.lt);
     return list.toOwnedSlice() catch @panic("OOM");
@@ -191,17 +275,22 @@ fn addViewsFrom(b: *std.Build, opts: Options, gen_path: std.Build.LazyPath) []Vi
 
     const paths = resolvePaths(b, opts);
     const views = b.allocator.alloc(View, paths.len) catch @panic("OOM");
-    for (paths, 0..) |path, idx| {
+    for (paths, 0..) |rv, idx| {
+        const path = rv.path;
         const run = b.addRunArtifact(gen_exe);
         run.addArg("--input");
         run.addFileArg(b.path(path));
         run.addArg("--output");
-        const out_name = b.fmt("{s}.zig", .{std.fs.path.stem(path)});
-        const out_path = run.addOutputFileArg(out_name);
+        const stem = std.fs.path.stem(path);
+        const out_path = run.addOutputFileArg(b.fmt("{s}.zig", .{stem}));
+        run.addArg("--map");
+        const map_path = run.addOutputFileArg(b.fmt("{s}.zsxmap", .{stem}));
         run.addArg("--src-name");
         run.addArg(path);
         run.addArg("--file-index");
         run.addArg(b.fmt("{d}", .{idx}));
+        run.addArg("--strategy");
+        run.addArg(rv.strategy.name());
 
         const mod = b.createModule(.{
             .root_source_file = out_path,
@@ -210,7 +299,7 @@ fn addViewsFrom(b: *std.Build, opts: Options, gen_path: std.Build.LazyPath) []Vi
         });
         for (opts.imports) |imp| mod.addImport(imp.name, imp.module);
 
-        views[idx] = .{ .name = std.fs.path.stem(path), .module = mod };
+        views[idx] = .{ .name = stem, .module = mod, .map = map_path };
     }
     return views;
 }
