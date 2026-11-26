@@ -17,6 +17,13 @@ const diag = @import("rt/diag.zig");
 const checker = @import("rt/checker.zig");
 const cost = @import("rt/cost.zig");
 const migrate = @import("rt/migrate.zig");
+const remap = @import("rt/remap.zig");
+const doctor = @import("rt/doctor.zig");
+const init_mod = @import("rt/init.zig");
+const explain = @import("rt/explain.zig");
+const lsp = @import("rt/lsp.zig");
+const doc = @import("rt/doc.zig");
+const watch = @import("rt/watch.zig");
 const fmt = checker.fmt;
 
 const max_file_bytes = 10 * 1024 * 1024;
@@ -49,32 +56,87 @@ pub fn main(init: std.process.Init) !void {
     if (std.mem.eql(u8, cmd, "check")) {
         return runCheck(init, args[2..]);
     }
+    if (std.mem.eql(u8, cmd, "watch")) {
+        return runWatch(init, args[2..]);
+    }
     if (std.mem.eql(u8, cmd, "migrate")) {
         return runMigrate(init, args[2..]);
+    }
+    if (std.mem.eql(u8, cmd, "build")) {
+        return runBuild(init, args[2..]);
+    }
+    if (std.mem.eql(u8, cmd, "doctor")) {
+        return runDoctor(init);
+    }
+    if (std.mem.eql(u8, cmd, "init")) {
+        return runInit(init, args[2..]);
+    }
+    if (std.mem.eql(u8, cmd, "explain")) {
+        return runExplain(init, args[2..]);
+    }
+    if (std.mem.eql(u8, cmd, "lsp")) {
+        return lsp.run(init);
+    }
+    if (std.mem.eql(u8, cmd, "doc")) {
+        return runDoc(init, args[2..]);
     }
     std.debug.print("zsx: unknown command '{s}'\n", .{cmd});
     printHelp();
     return error.UnknownCommand;
 }
 
+pub const help_text =
+    \\usage: zsx <command> [options]
+    \\
+    \\commands:
+    \\  fmt [--check|--write] [paths...]   format .zsx markup (native; default = dry run)
+    \\  check [paths...]                   validate .zsx structure (native)
+    \\                                     --no-class-check skips unknown-class warnings
+    \\                                     --no-prop-check skips unknown-prop errors
+    \\                                     --no-lint skips lint warnings (unused binding, ...)
+    \\                                     --no-zig-check skips Zig-side syntax checking
+    \\                                     --explain-cost prints a compile-cost report
+    \\                                     --cost-budget N fails when the score > N
+    \\                                     --format json prints machine-readable
+    \\                                     diagnostics (stdout) instead of code frames
+    \\  watch [paths...]                   re-run check when .zsx files change
+    \\                                     --interval MS poll period (default 500)
+    \\                                     --once check once and exit
+    \\  migrate [--check|--write] [paths...]  rewrite legacy markup (on_click=, {{endif}})
+    \\  build [zig-build-args...]          run `zig build` and map cache diagnostics to .zsx
+    \\  doctor                             check Zig, ZLS, SDL3 and editor setup
+    \\  doc [Component]                    list components or show one component's props/slots
+    \\  init [dir] [--template app|lib]    create a project from the local checkout
+    \\         [--force]
+    \\  explain ZSX0xxx                    print the docs page for a diagnostic code
+    \\  lsp                                run the language server over stdio
+    \\  version                            print the ZSX version
+    \\
+;
+
 fn printHelp() void {
-    std.debug.print(
-        \\usage: zsx <command> [options]
-        \\
-        \\commands:
-        \\  fmt [--check|--write] [paths...]   format .zsx markup (native; default = dry run)
-        \\  check [paths...]                   validate .zsx structure (native)
-        \\                                     --no-class-check skips unknown-class warnings
-        \\                                     --no-prop-check skips unknown-prop errors
-        \\                                     --no-lint skips lint warnings (unused binding, ...)
-        \\                                     --explain-cost prints a compile-cost report
-        \\                                     --cost-budget N fails when the score > N
-        \\                                     --format json prints machine-readable
-        \\                                     diagnostics (stdout) instead of code frames
-        \\  migrate [--check|--write] [paths...]  rewrite legacy markup (on_click=, {{endif}})
-        \\  version                            print the ZSX version
-        \\
-    , .{});
+    std.debug.print("{s}", .{help_text});
+}
+
+/// `zsx doc [Component]`: component reference generated from the same registry
+/// the checker uses, so docs and validation cannot drift.
+fn runDoc(init: std.process.Init, rest: []const []const u8) !void {
+    const a = init.arena.allocator();
+    const io = init.io;
+    if (rest.len > 1 or (rest.len == 1 and std.mem.startsWith(u8, rest[0], "-") and !std.mem.eql(u8, rest[0], "--"))) {
+        try stderr(io, "zsx doc: expected zero or one component name\n");
+        std.process.exit(2);
+    }
+    if (rest.len == 0) {
+        try stdout(io, try doc.renderIndex(a));
+        return;
+    }
+    const comp = doc.lookup(rest[0]) orelse {
+        const line = try std.fmt.allocPrint(a, "zsx doc: unknown component '{s}' (see `zsx doc`)\n", .{rest[0]});
+        try stderr(io, line);
+        std.process.exit(2);
+    };
+    try stdout(io, try doc.renderComponent(a, comp));
 }
 
 /// Native `zsx fmt`: reformat markup inside `zsx!{ }` blocks. Default is a
@@ -177,6 +239,161 @@ fn runFmt(init: std.process.Init, rest: []const []const u8) !void {
     try stdout(io, "all formatted\n");
 }
 
+/// `zsx explain ZSX0xxx`: print the matching `docs/errors/` page. Accepts
+/// `ZSX0001`, `zsx1`, `0001` and `1`.
+fn runExplain(init: std.process.Init, rest: []const []const u8) !void {
+    const a = init.arena.allocator();
+    const io = init.io;
+    if (rest.len != 1) {
+        try stdout(io, "zsx explain: expected one code, e.g. ZSX0001\n");
+        std.process.exit(2);
+    }
+    const code = explain.parse(rest[0]) orelse {
+        try stdout(io, "zsx explain: unknown code (see docs/errors/README.md)\n");
+        std.process.exit(2);
+    };
+    const page = try explain.read(a, io, code) orelse {
+        try stdout(io, "zsx explain: docs page missing (installed without docs?)\n");
+        std.process.exit(2);
+    };
+    try stdout(io, page);
+    if (page.len == 0 or page[page.len - 1] != '\n') try stdout(io, "\n");
+}
+
+/// `zsx init`: create an app/lib project that depends on this checkout by
+/// relative path, so the first build is offline. Published-package templates
+/// and web/tui backends are deferred.
+fn runInit(init: std.process.Init, rest: []const []const u8) !void {
+    const a = init.arena.allocator();
+    const io = init.io;
+    const dir = std.Io.Dir.cwd();
+
+    var kind: init_mod.Kind = .app;
+    var force = false;
+    var target: []const u8 = ".";
+    var seen_dir = false;
+    var i: usize = 0;
+    while (i < rest.len) : (i += 1) {
+        const arg = rest[i];
+        if (std.mem.eql(u8, arg, "--force")) {
+            force = true;
+        } else if (std.mem.eql(u8, arg, "--template")) {
+            if (i + 1 >= rest.len) {
+                try stdout(io, "zsx init: --template needs a value\n");
+                std.process.exit(2);
+            }
+            i += 1;
+            kind = init_mod.parseKind(rest[i]) orelse {
+                try stdout(io, "zsx init: unknown template (expected app or lib)\n");
+                std.process.exit(2);
+            };
+        } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
+            const msg = try std.fmt.allocPrint(a, "zsx init: unknown flag '{s}'\n", .{arg});
+            try stdout(io, msg);
+            std.process.exit(2);
+        } else if (seen_dir) {
+            try stdout(io, "zsx init: expected one target directory\n");
+            std.process.exit(2);
+        } else {
+            target = arg;
+            seen_dir = true;
+        }
+    }
+
+    _ = dir.readFileAlloc(io, "VERSION", a, .limited(64)) catch {
+        try stdout(io, "zsx init: run this from a ZSX checkout (VERSION not found)\n");
+        std.process.exit(2);
+    };
+
+    dir.createDirPath(io, target) catch |e| {
+        const msg = try std.fmt.allocPrint(a, "zsx init: cannot create '{s}': {s}\n", .{ target, @errorName(e) });
+        try stdout(io, msg);
+        std.process.exit(2);
+    };
+    // Canonicalize both ends: `/var` is a symlink to `/private/var` on macOS,
+    // and Zig requires dependency paths that are relative to the project root.
+    const cwd_real = dir.realPathFileAlloc(io, ".", a) catch try std.process.currentPathAlloc(io, a);
+    const target_real = dir.realPathFileAlloc(io, target, a) catch cwd_real;
+    const zsx_path = try std.fs.path.relativeAlloc(a, cwd_real, null, target_real, cwd_real);
+
+    var non_empty = false;
+    if (dir.openDir(io, target, .{ .iterate = true })) |d| {
+        var dd = d;
+        defer dd.close(io);
+        var it = dd.iterate();
+        if (try it.next(io)) |_| non_empty = true;
+    } else |_| {}
+    if (non_empty and !force) {
+        try stdout(io, "zsx init: target is not empty (use --force to overwrite)\n");
+        std.process.exit(2);
+    }
+
+    const files = try init_mod.plan(a, kind, zsx_path);
+    for (files) |f| {
+        const full = try std.fs.path.join(a, &.{ target, f.path });
+        if (std.fs.path.dirname(full)) |parent| try dir.createDirPath(io, parent);
+        const file = dir.createFile(io, full, .{ .truncate = true }) catch |e| {
+            const msg = try std.fmt.allocPrint(a, "zsx init: cannot write '{s}': {s}\n", .{ full, @errorName(e) });
+            try stdout(io, msg);
+            std.process.exit(2);
+        };
+        defer file.close(io);
+        try file.writeStreamingAll(io, f.contents);
+    }
+
+    const msg = try std.fmt.allocPrint(a, "zsx init: created {s} project in {s}\nnext: cd {s} && zig build run\n", .{
+        @tagName(kind),
+        target,
+        target,
+    });
+    try stdout(io, msg);
+}
+
+/// `zsx doctor`: probe the local toolchain and report what is required for
+/// builds versus optional for editor/real-backend work. Exits 1 when a required
+/// check fails (currently: Zig missing or older than `doctor.min_zig`).
+fn runDoctor(init: std.process.Init) !void {
+    const a = init.arena.allocator();
+    const io = init.io;
+    const dir = std.Io.Dir.cwd();
+
+    const raw = dir.readFileAlloc(io, "VERSION", a, .limited(64)) catch "unknown";
+    const version = std.mem.trim(u8, raw, " \t\r\n");
+    var paths = std.array_list.Managed([]const u8).init(a);
+    collectZsxFiles(a, io, dir, &paths) catch {};
+
+    const report = try doctor.probe(a, io, version, paths.items.len);
+    try stdout(io, try doctor.render(a, report));
+    if (!report.ok()) std.process.exit(1);
+}
+
+/// `zsx build`: thin wrapper around `zig build`. I1 keeps generated statements
+/// on their `.zsx` lines, so only the cache path needs swapping; a sibling
+/// `.zsxmap` supplies columns for hoisted/expression bodies.
+fn runBuild(init: std.process.Init, rest: []const []const u8) !void {
+    const a = init.arena.allocator();
+    const io = init.io;
+
+    var argv = std.array_list.Managed([]const u8).init(a);
+    try argv.append("zig");
+    try argv.append("build");
+    for (rest) |arg| try argv.append(arg);
+
+    const res = std.process.run(a, io, .{ .argv = argv.items }) catch |e| {
+        const msg = try std.fmt.allocPrint(a, "zsx build: cannot run zig: {s}\n", .{@errorName(e)});
+        try stderr(io, msg);
+        std.process.exit(2);
+    };
+    try stdout(io, res.stdout);
+    const mapped = remap.rewriteDiagnostics(a, io, res.stderr) catch res.stderr;
+    try stderr(io, mapped);
+
+    switch (res.term) {
+        .exited => |code| if (code != 0) std.process.exit(code),
+        else => std.process.exit(1),
+    }
+}
+
 /// Native `zsx migrate`: rewrite legacy markup to current syntax. Default is a
 /// dry run listing files that would change; `--write` applies; `--check` exits
 /// 1 when anything would change (CI-friendly), mirroring `zsx fmt`.
@@ -276,6 +493,124 @@ fn runMigrate(init: std.process.Init, rest: []const []const u8) !void {
     try stdout(io, "all up to date\n");
 }
 
+/// `zsx watch`: poll `.zsx` files and re-run `check` after every change.
+/// Portable content-hash polling avoids platform watcher APIs; `--once` makes
+/// the loop testable and CI-friendly.
+fn runWatch(init: std.process.Init, rest: []const []const u8) !void {
+    const a = init.arena.allocator();
+    const io = init.io;
+    const dir = std.Io.Dir.cwd();
+
+    var explicit = std.array_list.Managed([]const u8).init(a);
+    var interval_ms: u64 = 500;
+    var once = false;
+    var i: usize = 0;
+    while (i < rest.len) : (i += 1) {
+        const arg = rest[i];
+        if (std.mem.eql(u8, arg, "--once")) {
+            once = true;
+        } else if (std.mem.eql(u8, arg, "--interval")) {
+            i += 1;
+            if (i >= rest.len) {
+                try stdout(io, "zsx watch: --interval needs a value in milliseconds\n");
+                return;
+            }
+            interval_ms = std.fmt.parseInt(u64, rest[i], 10) catch {
+                const line = try std.fmt.allocPrint(a, "zsx watch: invalid --interval '{s}'\n", .{rest[i]});
+                try stdout(io, line);
+                return;
+            };
+            if (interval_ms == 0) {
+                try stdout(io, "zsx watch: --interval must be > 0\n");
+                return;
+            }
+        } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
+            const line = try std.fmt.allocPrint(a, "zsx watch: unknown flag '{s}'\n", .{arg});
+            try stdout(io, line);
+            return;
+        } else {
+            try explicit.append(arg);
+        }
+    }
+
+    var old: []watch.Entry = &.{};
+    defer freeEntries(init.gpa, old);
+    var first = true;
+    while (true) {
+        var arena = std.heap.ArenaAllocator.init(init.gpa);
+        defer arena.deinit();
+        const ta = arena.allocator();
+
+        var paths = std.array_list.Managed([]const u8).init(ta);
+        if (explicit.items.len != 0) {
+            try paths.appendSlice(explicit.items);
+            std.mem.sort([]const u8, paths.items, {}, lessThanStr);
+        } else {
+            try collectZsxFiles(ta, io, dir, &paths);
+            std.mem.sort([]const u8, paths.items, {}, lessThanStr);
+        }
+
+        if (paths.items.len == 0) {
+            if (first) try stdout(io, "zsx watch: no .zsx files found\n");
+            first = false;
+            if (once) return;
+            try io.sleep(std.Io.Duration.fromMilliseconds(@intCast(interval_ms)), .awake);
+            continue;
+        }
+
+        const current = try snapshot(ta, io, dir, paths.items);
+        const changes = try watch.diff(ta, old, current);
+        if (first) {
+            const line = try std.fmt.allocPrint(a, "zsx watch: watching {d} file(s), interval {d}ms\n", .{ current.len, interval_ms });
+            try stdout(io, line);
+        } else if (changes.len != 0) {
+            for (changes) |change| {
+                const line = try std.fmt.allocPrint(a, "zsx watch: {s} {s}\n", .{ @tagName(change.kind), change.path });
+                try stdout(io, line);
+            }
+        }
+
+        if (first or changes.len != 0) {
+            var check_arena = std.heap.ArenaAllocator.init(init.gpa);
+            defer check_arena.deinit();
+            var shadow = init;
+            shadow.arena = &check_arena;
+            try runCheckMode(shadow, &.{}, false);
+            try stdout(io, "zsx watch: waiting for changes\n");
+        }
+
+        freeEntries(init.gpa, old);
+        old = try cloneEntries(init.gpa, current);
+        first = false;
+
+        if (once) return;
+        try io.sleep(std.Io.Duration.fromMilliseconds(@intCast(interval_ms)), .awake);
+    }
+}
+
+fn snapshot(a: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, paths: []const []const u8) ![]watch.Entry {
+    var entries = std.array_list.Managed(watch.Entry).init(a);
+    for (paths) |path| {
+        const src = dir.readFileAlloc(io, path, a, .limited(max_file_bytes)) catch continue;
+        try entries.append(.{ .path = path, .hash = watch.fingerprint(src) });
+    }
+    watch.sortEntries(entries.items);
+    return entries.toOwnedSlice();
+}
+
+fn cloneEntries(a: std.mem.Allocator, entries: []const watch.Entry) ![]watch.Entry {
+    const out = try a.alloc(watch.Entry, entries.len);
+    for (entries, 0..) |entry, i| {
+        out[i] = .{ .path = try a.dupe(u8, entry.path), .hash = entry.hash };
+    }
+    return out;
+}
+
+fn freeEntries(a: std.mem.Allocator, entries: []watch.Entry) void {
+    for (entries) |entry| a.free(entry.path);
+    if (entries.len != 0) a.free(entries);
+}
+
 /// Native `zsx check`: validate `.zsx` files without compiling.
 ///
 /// `--format json` switches the presentation from human code frames (stderr)
@@ -286,11 +621,15 @@ fn runMigrate(init: std.process.Init, rest: []const []const u8) !void {
 /// invalid — the same contract in both modes, so CI wrappers can keep their
 /// existing handling.
 fn runCheck(init: std.process.Init, rest: []const []const u8) !void {
+    return runCheckMode(init, rest, true);
+}
+
+fn runCheckMode(init: std.process.Init, rest: []const []const u8, exit_on_failure: bool) !void {
     const a = init.arena.allocator();
     const io = init.io;
     const dir = std.Io.Dir.cwd();
 
-    var opts: checker.Options = .{};
+    var opts: checker.Options = .{ .check_zig_syntax = true };
     var json_format = false;
     var explain_cost = false;
     var cost_budget: ?usize = null;
@@ -304,17 +643,21 @@ fn runCheck(init: std.process.Init, rest: []const []const u8) !void {
             opts.check_props = false;
         } else if (std.mem.eql(u8, arg, "--no-lint")) {
             opts.check_lints = false;
+        } else if (std.mem.eql(u8, arg, "--no-zig-check")) {
+            opts.check_zig_syntax = false;
         } else if (std.mem.eql(u8, arg, "--explain-cost")) {
             explain_cost = true;
         } else if (std.mem.eql(u8, arg, "--cost-budget")) {
             i += 1;
             if (i >= rest.len) {
                 std.debug.print("zsx check: --cost-budget requires a number\n", .{});
-                std.process.exit(2);
+                if (exit_on_failure) std.process.exit(2);
+                return;
             }
             cost_budget = std.fmt.parseInt(usize, rest[i], 10) catch {
                 std.debug.print("zsx check: invalid --cost-budget '{s}'\n", .{rest[i]});
-                std.process.exit(2);
+                if (exit_on_failure) std.process.exit(2);
+                return;
             };
         } else if (std.mem.eql(u8, arg, "--format")) {
             // Value form: `--format json`. A missing or unknown format is an
@@ -322,16 +665,19 @@ fn runCheck(init: std.process.Init, rest: []const []const u8) !void {
             i += 1;
             if (i >= rest.len) {
                 std.debug.print("zsx check: --format requires a value (json)\n", .{});
-                std.process.exit(2);
+                if (exit_on_failure) std.process.exit(2);
+                return;
             }
             if (!std.mem.eql(u8, rest[i], "json")) {
                 std.debug.print("zsx check: unknown format '{s}' (only 'json' is supported)\n", .{rest[i]});
-                std.process.exit(2);
+                if (exit_on_failure) std.process.exit(2);
+                return;
             }
             json_format = true;
         } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
             std.debug.print("zsx check: unknown flag '{s}'\n", .{arg});
-            std.process.exit(2);
+            if (exit_on_failure) std.process.exit(2);
+            return;
         } else {
             try paths.append(arg);
         }
@@ -351,7 +697,8 @@ fn runCheck(init: std.process.Init, rest: []const []const u8) !void {
 
     if (explain_cost and json_format) {
         std.debug.print("zsx check: --explain-cost cannot be combined with --format json\n", .{});
-        std.process.exit(2);
+        if (exit_on_failure) std.process.exit(2);
+        return;
     }
 
     var error_total: usize = 0;
@@ -425,20 +772,23 @@ fn runCheck(init: std.process.Init, rest: []const []const u8) !void {
     if (io_errors != 0) {
         const line = try std.fmt.allocPrint(a, "zsx check: {d} file(s) unreadable\n", .{io_errors});
         try stderr(io, line);
-        std.process.exit(2);
+        if (exit_on_failure) std.process.exit(2);
+        return;
     }
 
     if (error_total != 0) {
         const line = try std.fmt.allocPrint(a, "zsx check: {d} error(s), {d} warning(s) in {d} file(s)\n", .{ error_total, warning_total, paths.items.len });
         try stderr(io, line);
-        std.process.exit(1);
+        if (exit_on_failure) std.process.exit(1);
+        return;
     }
 
     if (cost_budget) |budget| {
         if (cost_total.score() > budget) {
             const line = try std.fmt.allocPrint(a, "zsx check: cost score {d} exceeds budget {d}\n", .{ cost_total.score(), budget });
             try stderr(io, line);
-            std.process.exit(1);
+            if (exit_on_failure) std.process.exit(1);
+            return;
         }
     }
 
@@ -489,9 +839,22 @@ fn collectZsxFiles(a: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, paths: *st
             if (entry.kind == .directory) {
                 if (excludedDirName(entry.name)) continue;
                 const joined = try std.fs.path.join(a, &.{ rel, entry.name });
-                // Deliberately broken fixtures for the RFC-0001 corpus; the
-                // conformance test runs them, `zsx check` must not report them.
-                if (std.mem.eql(u8, joined, "./spec/grammar/invalid")) continue;
+                // Fixture corpora are markup-only or deliberately broken;
+                // their dedicated tests consume them, `zsx check` must not.
+                const fixtures = [_][]const u8{
+                    "./spec/grammar/invalid",
+                    "./spec/ast",
+                    "./spec/hir",
+                    "./spec/fuzz",
+                };
+                var skip = false;
+                for (fixtures) |f| {
+                    if (std.mem.eql(u8, joined, f)) {
+                        skip = true;
+                        break;
+                    }
+                }
+                if (skip) continue;
                 try queue.append(joined);
                 continue;
             }
