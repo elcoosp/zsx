@@ -269,3 +269,148 @@ test "lossless: multiline strings and nested comments hide block openers" {
     try std.testing.expectEqual(@as(usize, 1), blocks.len);
     try std.testing.expectEqualStrings("zsx!{ <label>real</label> }", src[blocks[0].start..blocks[0].end]);
 }
+
+const Replace = struct { src: []const u8, edit: lossless.Edit };
+
+fn replaceOnce(a: std.mem.Allocator, src: []const u8, needle: []const u8, repl: []const u8) !Replace {
+    const at = std.mem.indexOf(u8, src, needle).?;
+    const out = try std.mem.concat(a, u8, &.{ src[0..at], repl, src[at + needle.len ..] });
+    return .{ .src = out, .edit = .{ .start = at, .end = at + needle.len, .inserted_len = repl.len } };
+}
+
+fn expectTiles(src: []const u8, segs: []const lossless.Segment) !void {
+    var end: usize = 0;
+    for (segs) |seg| {
+        try std.testing.expectEqual(end, seg.off);
+        try std.testing.expect(seg.end > seg.off);
+        end = seg.end;
+    }
+    try std.testing.expectEqual(src.len, end);
+}
+
+test "lossless: reparse inside a block rescans only that block" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const old_src =
+        \\const std = @import("std");
+        \\pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+        \\    zsx!{
+        \\        <column>
+        \\            <label>hello</label>
+        \\        </column>
+        \\    }
+        \\}
+        \\
+    ;
+    const r = try replaceOnce(a, old_src, "hello", "hello, wider world");
+    const old = try lossless.Document.init(a, old_src);
+    const doc = try lossless.Document.reparse(&old, a, r.src, r.edit);
+
+    try std.testing.expectEqualStrings(r.src, try doc.render(a));
+    try expectTiles(r.src, doc.segs);
+    try std.testing.expectEqual(@as(usize, 1), doc.blocks.len);
+    try std.testing.expect(std.mem.indexOf(u8, doc.markup(doc.blocks[0]), "hello, wider world") != null);
+    try std.testing.expect(old.segs.ptr != doc.segs.ptr);
+}
+
+test "lossless: reparse shifts later blocks and falls back outside markup" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const old_src =
+        \\const a = zsx!{ <label>one</label> };
+        \\const b = zsx!{ <label>two</label> };
+        \\
+    ;
+    const r1 = try replaceOnce(a, old_src, "two", "two!");
+    const d1 = try lossless.Document.init(a, old_src);
+    const doc1 = try lossless.Document.reparse(&d1, a, r1.src, r1.edit);
+    try std.testing.expectEqual(@as(usize, 2), doc1.blocks.len);
+    try std.testing.expectEqualStrings(r1.src, try doc1.render(a));
+    try expectTiles(r1.src, doc1.segs);
+
+    const r2 = try replaceOnce(a, old_src, "const a", "const aa");
+    const d2 = try lossless.Document.init(a, old_src);
+    const doc2 = try lossless.Document.reparse(&d2, a, r2.src, r2.edit);
+    try std.testing.expectEqual(@as(usize, 2), doc2.blocks.len);
+    try std.testing.expectEqualStrings(r2.src, try doc2.render(a));
+    try expectTiles(r2.src, doc2.segs);
+}
+
+test "lossless: reparse falls back when the block closes early" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const old_src =
+        \\const v = zsx!{ <label>hi</label> };
+        \\
+    ;
+    const r = try replaceOnce(a, old_src, "hi</label>", "hi</label> } tail");
+    const old = try lossless.Document.init(a, old_src);
+    const doc = try lossless.Document.reparse(&old, a, r.src, r.edit);
+    try std.testing.expectEqualStrings(r.src, try doc.render(a));
+    try expectTiles(r.src, doc.segs);
+    try std.testing.expectEqual(@as(usize, 1), doc.blocks.len);
+    try std.testing.expect(doc.blocks[0].closed);
+    try std.testing.expectEqualStrings(" <label>hi</label> ", doc.markup(doc.blocks[0]));
+}
+
+test "lossless: reparse matches a full init for random edits" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const old_src =
+        \\const std = @import("std");
+        \\const s = "zsx!{ <label>literal</label> }";
+        \\// zsx!{ <label>comment</label> }
+        \\pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+        \\    zsx!{
+        \\        <column>
+        \\            <label>first</label>
+        \\            {if ctx.show}<input buffer={&ctx.name} />{/if}
+        \\        </column>
+        \\    }
+        \\    zsx!{ <row><label>second</label></row> }
+        \\}
+        \\
+    ;
+    const pieces = [_][]const u8{ "", "x", "hello", "}", "{", "<label>", "\\\"", "/*", "*/", "\n", "zsx!{", "<row>" };
+
+    var prng = std.Random.DefaultPrng.init(0x5eed_3a17);
+    const rng = prng.random();
+    var iter: usize = 0;
+    while (iter < 300) : (iter += 1) {
+        const start = rng.uintLessThan(usize, old_src.len + 1);
+        const room = @min(@as(usize, 9), old_src.len - start);
+        const end = start + rng.uintLessThan(usize, room + 1);
+        const piece = pieces[rng.uintLessThan(usize, pieces.len)];
+        const new_src = try std.mem.concat(a, u8, &.{ old_src[0..start], piece, old_src[end..] });
+        const edit = lossless.Edit{ .start = start, .end = end, .inserted_len = piece.len };
+
+        const old = try lossless.Document.init(a, old_src);
+        const inc = try lossless.Document.reparse(&old, a, new_src, edit);
+        const full = try lossless.Document.init(a, new_src);
+
+        try std.testing.expectEqualStrings(new_src, try inc.render(a));
+        try expectTiles(new_src, inc.segs);
+        try std.testing.expectEqual(full.segs.len, inc.segs.len);
+        for (full.segs, inc.segs) |want, got| {
+            try std.testing.expectEqual(want.kind, got.kind);
+            try std.testing.expectEqual(want.off, got.off);
+            try std.testing.expectEqual(want.end, got.end);
+        }
+        try std.testing.expectEqual(full.blocks.len, inc.blocks.len);
+        for (full.blocks, inc.blocks) |want, got| {
+            try std.testing.expectEqual(want.start, got.start);
+            try std.testing.expectEqual(want.end, got.end);
+            try std.testing.expectEqual(want.markup_off, got.markup_off);
+            try std.testing.expectEqual(want.markup_end, got.markup_end);
+            try std.testing.expectEqual(want.closed, got.closed);
+        }
+    }
+}
