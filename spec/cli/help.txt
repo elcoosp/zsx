@@ -1,0 +1,22 @@
+usage: zsx <command> [options]
+
+commands:
+  fmt [--check|--write] [paths...]   format .zsx markup (native; default = dry run)
+  check [paths...]                   validate .zsx structure (native)
+                                     --no-class-check skips unknown-class warnings
+                                     --no-prop-check skips unknown-prop errors
+                                     --no-lint skips lint warnings (unused binding, ...)
+                                     --no-zig-check skips Zig-side syntax checking
+                                     --explain-cost prints a compile-cost report
+                                     --cost-budget N fails when the score > N
+                                     --format json prints machine-readable
+                                     diagnostics (stdout) instead of code frames
+  migrate [--check|--write] [paths...]  rewrite legacy markup (on_click=, {{endif}})
+  build [zig-build-args...]          run `zig build` and map cache diagnostics to .zsx
+  doctor                             check Zig, ZLS, SDL3 and editor setup
+  doc [Component]                    list components or show one component's props/slots
+  init [dir] [--template app|lib]    create a project from the local checkout
+         [--force]
+  explain ZSX0xxx                    print the docs page for a diagnostic code
+  lsp                                run the language server over stdio
+  version                            print the ZSX version
