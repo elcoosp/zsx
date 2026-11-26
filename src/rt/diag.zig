@@ -1,9 +1,8 @@
 //! Structured diagnostics shared by ZSX tooling.
 //!
-//! Until M1, tooling diagnostics were printed ad hoc: `parser.zig` wrote
-//! `std.debug.print` lines and returned a bare `error.ZsxParseError`, so
-//! callers could never inspect file/line/col programmatically. This module is
-//! the seam that replaces that: every check produces `Diagnostic` values with
+//! Tooling used to print ad hoc `std.debug.print` lines and return a bare
+//! `error.ZsxParseError`, so callers could not inspect file/line/col
+//! programmatically. Every check now produces `Diagnostic` values with
 //! a stable code, severity, source span and help text; the caller decides how
 //! to render them (CLI stderr, JSON, future LSP).
 //!
@@ -69,6 +68,12 @@ pub const Code = enum(u16) {
     /// Raw text directly inside a layout container such as `<column>`.
     /// Warning: layout containers do not render text; wrap it in `<label>`.
     text_in_layout_container = 22,
+    /// Syntax error in the *Zig* part of a `.zsx` file, found by parsing the
+    /// source with every `zsx!{…}` block replaced by a balanced `{}` (WP 1.4).
+    zig_syntax = 23,
+    /// A closed enum-style prop (`variant`, `color`) has a value outside its
+    /// allowed set (WP 2.5).
+    invalid_prop_value = 24,
 
     /// `ZSX0xxx` string form, zero-padded to four digits.
     pub fn number(self: Code) u16 {
@@ -97,6 +102,8 @@ pub const Code = enum(u16) {
             .unused_binding => "unused-binding",
             .empty_for_body => "empty-for-body",
             .text_in_layout_container => "text-in-layout-container",
+            .zig_syntax => "zig-syntax",
+            .invalid_prop_value => "invalid-prop-value",
         };
     }
 };
@@ -135,8 +142,7 @@ pub const Diagnostic = struct {
 };
 
 /// Byte-offset → (line, column) index. Built once per file with a O(n) scan,
-/// then queried in O(log n) — replaces the O(offset) rescan in
-/// `parser.zig`'s `loc()` for tooling callers.
+/// then queried in O(log n), replacing the old O(offset) rescans.
 pub const LineIndex = struct {
     /// Byte offset of the first byte of each line; starts[0] == 0.
     starts: []const usize,
