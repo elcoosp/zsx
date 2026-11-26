@@ -1,0 +1,69 @@
+.TH ZSX 1 "2026-11-26" "zsx 0.4.0" "User Commands"
+.SH NAME
+zsx \- build, check and edit ZSX views
+.SH SYNOPSIS
+.B zsx
+.I command
+.RI [ options ]
+.SH DESCRIPTION
+ZSX turns
+.B .zsx
+files into plain Zig at build time. This command drives the native
+formatter, checker, generator, language server and project helpers.
+.SH COMMANDS
+.TP
+.B fmt
+Format markup inside
+.B zsx!{
+blocks. Default is a dry run; use
+.B --write
+to apply or
+.B --check
+for CI.
+.TP
+.B check
+Validate markup structure, props, classes and Zig-side syntax. Supports
+.B --format json
+and
+.BR --explain-cost .
+.TP
+.B migrate
+Rewrite legacy markup such as
+.B on_click=
+and
+.BR {endif} .
+.TP
+.B build
+Run
+.B zig build
+and remap generated-cache diagnostics to
+.B .zsx
+paths and lines.
+.TP
+.B doctor
+Probe Zig, ZLS, SDL3 and editor configuration.
+.TP
+.B doc
+With no argument, list built-in components. With a component name, print its
+props, enum values, slots and events.
+.TP
+.B init
+Create a project from the local checkout
+.RB ( --template app|lib ).
+.TP
+.B explain
+Print the documentation page for a diagnostic code such as
+.BR ZSX0003 .
+.TP
+.B lsp
+Run the language server over stdin/stdout using LSP framing.
+.TP
+.B version
+Print the ZSX version.
+.SH ENVIRONMENT
+Zig 0.17.0 or newer is required. ZLS and SDL3 are optional.
+.SH EXIT STATUS
+0 on success, 1 when checks or formatting fail, 2 for usage or I/O errors.
+.SH SEE ALSO
+.BR zig (1),
+.BR zls (1)
