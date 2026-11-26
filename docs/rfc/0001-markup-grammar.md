@@ -19,9 +19,9 @@ a redesign.
 
 ## Motivation
 
-Three front-ends currently read markup: the fail-fast `parser.zig`, the
-tolerant `scan.zig`, and the formatting/checking logic built on both. They
-agree by accident. That caused the findings in
+Three front-ends used to read markup: the fail-fast `parser.zig` (since
+retired), the tolerant `scan.zig`, and the formatting/checking logic built on
+both. They agreed by accident. That caused the findings in
 [the master plan](../ZSX_MASTER_PLAN.md) counted as F5 (brace matching),
 F11 (three parsers), and the legacy-alias drift the checker warns about.
 A single written grammar lets M1 replace those front-ends with one CST parser
@@ -129,10 +129,11 @@ with reserved Zig syntax. Duplicate attribute names are invalid; today they
 surface as a Zig duplicate-field error.
 
 **S4 — Events.** Any attribute whose field name starts with `on_` is an
-event. Its value must be an expression. Codegen emits either a hoisted
-`inline fn render_handler_…(ctx)` when the expression captures no loop
-locals, or a `ZsxHandler_…(comptime T…) type` carrying captured loop values.
-The intrinsic `<button>` only consumes the `click` event.
+event. Its value must be an expression. Codegen emits a local type-erased
+`Handler` state built from a hoisted
+`ZsxHandlerFactory_…(comptime Ctx, T…) type`; the state captures `ctx` and
+any loop locals at the element's call site, and its `invoke` takes no
+arguments. The intrinsic `<button>` only consumes the `click` event.
 
 **S5 — Styles.** On intrinsics and containers, `class="…"` is resolved at
 compile time through the shared class table (`src/rt/style.zig`); unknown
