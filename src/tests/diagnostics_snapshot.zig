@@ -16,6 +16,7 @@ const Case = struct {
     name: []const u8,
     src: []const u8,
     code: diag.Code,
+    options: checker.Options = .{},
 };
 
 const cases = [_]Case{
@@ -38,6 +39,10 @@ const cases = [_]Case{
     .{ .name = "unused-binding", .src = "zsx!{\n<column>\n{for ctx.items as item}\n<label>x</label>\n{/for}\n</column>\n}", .code = .unused_binding },
     .{ .name = "empty-for-body", .src = "zsx!{\n<column>\n{for ctx.items as _it}\n{/for}\n</column>\n}", .code = .empty_for_body },
     .{ .name = "text-in-layout-container", .src = "zsx!{\n<column>\nstray\n</column>\n}", .code = .text_in_layout_container },
+    // Zig side of the file: the block is replaced by `{}` before the Zig
+    // parser runs, so only `const x = ;` is reported (WP 1.4).
+    .{ .name = "zig-syntax", .src = "pub fn view(a: usize) void {\n    const x = ;\n    zsx!{ <label>x</label> }\n}\n", .code = .zig_syntax, .options = .{ .check_zig_syntax = true } },
+    .{ .name = "invalid-prop-value", .src = "zsx!{\n<Button variant=\"primry\">Save</Button>\n}", .code = .invalid_prop_value },
 };
 
 const contexts = [_]usize{ 0, 1, 2, 3 };
@@ -50,7 +55,7 @@ fn build(a: std.mem.Allocator) ![]u8 {
     var out = std.array_list.Managed(u8).init(a);
     for (cases) |c| {
         var list = diag.List.init(a);
-        try checker.checkSource(a, c.src, "snap.zsx", .{}, &list);
+        try checker.checkSource(a, c.src, "snap.zsx", c.options, &list);
         var found = false;
         for (list.items.items) |d| if (d.code == c.code) {
             found = true;
