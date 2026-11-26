@@ -1,0 +1,13 @@
+// WP 2.7: expression views capture locals from the surrounding Zig scope.
+// `title` (a function local) and `item` (a `for` payload) live outside the
+// `zsx!{}` block; the generated factory closes over both.
+pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    const title = "captured title";
+    const heading = zsx!{ <label>{title}</label> };
+    heading.render(ui, c);
+
+    for (ctx.items) |item| {
+        const row = zsx!{ <label>{item}</label> };
+        row.render(ui, c);
+    }
+}
