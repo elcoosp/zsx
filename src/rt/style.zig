@@ -1,5 +1,5 @@
 const std = @import("std");
-const ast = @import("parser.zig");
+const ast = @import("ast.zig");
 
 pub const Color = struct { r: u8 = 0, g: u8 = 0, b: u8 = 0, a: u8 = 255 };
 pub const FontWeight = enum { regular, semibold, bold };
@@ -33,9 +33,23 @@ pub fn parseClasses(class: []const u8) !Style {
     return s;
 }
 
+/// Every built-in utility class, for editor completion and docs. Keep in sync
+/// with `applyToken`; the test below fails if a token here is not resolvable.
+pub const class_names = [_][]const u8{
+    "bg-blue-500",    "bg-blue-600",   "bg-gray-100",   "bg-red-500",     "bg-green-500",
+    "bg-yellow-500",  "bg-slate-100",  "bg-slate-500",  "bg-slate-900",   "bg-transparent",
+    "text-white",     "text-black",    "text-gray-100", "text-gray-300",  "text-gray-500",
+    "text-gray-700",  "text-gray-900", "text-red-500",  "text-green-500", "text-slate-500",
+    "text-slate-900", "text-xs",       "text-sm",       "text-lg",        "text-xl",
+    "text-2xl",       "text-3xl",      "font-bold",     "font-semibold",  "font-normal",
+    "p-1",            "p-2",           "p-3",           "p-4",            "p-6",
+    "p-8",            "px-2",          "px-3",          "px-4",           "px-6",
+    "py-1",           "py-2",          "py-3",          "py-6",           "gap-1",
+    "gap-2",          "gap-4",         "rounded-md",    "rounded-lg",     "rounded-full",
+};
+
 /// True when `token` resolves in the built-in class table. Single source of
-/// truth for tooling: `scripts/zsx-check.py` used to duplicate this table by
-/// hand and could silently drift; the native checker asks the resolver that
+/// truth for tooling: the checker asks the resolver that
 /// codegen actually uses, so a warning here means a build error there, always.
 pub fn isKnownClass(token: []const u8) bool {
     var s = Style{};
@@ -216,4 +230,10 @@ fn mergeStyle(dst: *Style, src: Style) void {
     if (src.font_size) |v| dst.font_size = v;
     if (src.font_weight) |v| dst.font_weight = v;
     if (src.expand) |v| dst.expand = v;
+}
+
+test "style: every advertised class resolves" {
+    for (class_names) |name| {
+        try std.testing.expect(isKnownClass(name));
+    }
 }
