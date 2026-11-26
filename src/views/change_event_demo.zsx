@@ -1,0 +1,13 @@
+const shadcn = @import("shadcn");
+
+// WP 2.6: non-click events, bare method references.
+pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    zsx!{
+        <column padding={8} class="gap-2">
+            <shadcn.Checkbox checked={&ctx.remember} text="Remember" on:change={ctx.bump} />
+            <shadcn.Switch checked={&ctx.notify} text="Notify" on:change={ctx.bump} />
+            <shadcn.Slider value={&ctx.volume} on:change={ctx.bump} />
+            <button on:click={ctx.bump}>bare-ref button</button>
+        </column>
+    }
+}
