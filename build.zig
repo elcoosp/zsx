@@ -8,6 +8,7 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const update_golden = b.option(bool, "update-golden", "Rewrite spec/golden from the current views") orelse false;
     const fuzz_iterations = b.option(usize, "fuzz-iterations", "Iterations for `zig build fuzz`") orelse 20_000;
+    const update_conformance = b.option(bool, "update-conformance", "Rewrite spec/conformance/report.json") orelse false;
     const fuzz_seed = b.option(u64, "fuzz-seed", "PRNG seed for `zig build fuzz`") orelse 0x5eed_2a17;
 
     const zsx_files = zsx.discoverViews(b, "src/views", &.{});
@@ -195,6 +196,26 @@ pub fn build(b: *std.Build) void {
     run_bench_smoke.addArg("--smoke");
     run_bench_smoke.has_side_effects = true;
     b.step("bench-smoke", "Fast benchmark sanity check").dependOn(&run_bench_smoke.step);
+
+    const conformance_shim = b.createModule(.{
+        .root_source_file = b.path("src/conformance.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const conformance_tool = b.createModule(.{
+        .root_source_file = b.path("tools/conformance.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    conformance_tool.addImport("zsx_conformance", conformance_shim);
+    const conformance_exe = b.addExecutable(.{ .name = "zsx-conformance", .root_module = conformance_tool });
+    const run_conformance = b.addRunArtifact(conformance_exe);
+    run_conformance.setCwd(b.path("."));
+    run_conformance.addArg("--root");
+    run_conformance.addArg(".");
+    if (update_conformance) run_conformance.addArg("--update");
+    run_conformance.has_side_effects = true;
+    b.step("conformance", "Run backend conformance + compare spec/conformance/report.json").dependOn(&run_conformance.step);
 
     const fuzz_mod = b.createModule(.{
         .root_source_file = b.path("src/rt/fuzz.zig"),
