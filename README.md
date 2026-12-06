@@ -10,7 +10,7 @@
   <p>
     <a href="https://github.com/elcoosp/zsx/blob/main/.github/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/elcoosp/zsx/ci.yml?branch=main&style=flat-square" alt="CI status"/></a>
     <a href="https://github.com/elcoosp/zsx/blob/main/build.zig.zon"><img src="https://img.shields.io/badge/zig-0.17.0%2B-F7A41D?style=flat-square&logo=zig&logoColor=white" alt="Zig version"/></a>
-    <a href="https://github.com/elcoosp/zsx/tree/main/src/adapters"><img src="https://img.shields.io/badge/backends-dvui%20%7C%20nanoui%20%7C%20html-lightgrey?style=flat-square" alt="Supported backends"/></a>
+    <a href="https://github.com/elcoosp/zsx/tree/main/src/adapters"><img src="https://img.shields.io/badge/backends-dvui%20%7C%20nanoui%20%7C%20html%20%7C%20headless-lightgrey?style=flat-square" alt="Supported backends"/></a>
     <a href="https://github.com/elcoosp/zsx/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License"/></a>
     <a href="https://github.com/elcoosp/zsx/releases/tag/v0.4.0"><img src="https://img.shields.io/badge/distribution-fetchable-orange?style=flat-square" alt="Fetchable"/></a>
   </p>
@@ -31,6 +31,7 @@ git clone https://github.com/elcoosp/zsx
 cd zsx
 zig build test       # 169 tests through the whole pipeline
 zig build example    # headless stub demo — prints widget counts
+zig build conformance  # run the backend conformance corpus (report JSON)
 ```
 
 **Open a real window:**
@@ -157,7 +158,7 @@ See [`examples/consumer/`](examples/consumer/) for a working end-to-end project.
 
 - **One pipeline.** `zsx.addViews` (external) or `zsx.addViewsLocal` (in-repo) builds `zsx-gen` — a small host executable from `src/gen.zig` — and runs it once per `.zsx`. `zsx-gen` reads the source, preprocesses `zsx!{ }` blocks into plain Zig, and writes `.zig` into `.zig-cache`. The compiler never sees markup. Release binaries carry no parser.
 
-- **One source, three toolkits.** The same view renders through `src/adapters/dvui.zig` (dvui on SDL3), `src/adapters/nanoui.zig` (nanoui on Metal), and `src/adapters/html.zig` (plain HTML for the web). Each adapter implements the same primitive surface — `column`, `row`, `text`, `button`, `textEntry`, `textArea`, `checkbox`, `progress`, `divider`, `slider`, `toggle`, `skeleton` — and generated code only speaks that surface.
+- **One source, four backends.** The same view renders through `src/adapters/dvui.zig` (dvui on SDL3), `src/adapters/nanoui.zig` (nanoui on Metal), and `src/adapters/html.zig` (plain HTML for the web) and `src/adapters/headless.zig` (layout/draw list/a11y/PNG). Each adapter implements the same primitive surface — `column`, `row`, `text`, `button`, `textEntry`, `textArea`, `checkbox`, `progress`, `divider`, `slider`, `toggle`, `skeleton` — and generated code only speaks that surface. The surface is now a declared contract ([RFC-0002](docs/rfc/0002-backend-contract.md)): adapters publish `pub const caps` and one comptime `zsx.backend.verifyBackend(Backend)` call rejects missing primitives or wrong signatures with no runtime dispatch.
 
 - **Control flow in markup, native code out.** `{if}`, `{:else if}`, `{:else}`, `{/if}`, `{for items as item}`, `{/for}`, `{switch expr}`, `{:case "val"}`, `{/switch}`, and `<>...</>` fragments lower to literal Zig `if`/`for`/if-else-if chains. Widget IDs are stable hashes of the source key, block and structural path (mixed with loop indices), so identity survives loop counts and build-list reordering. Old `{endif}`/`{endfor}`/`{endswitch}` forms still work as aliases.
 
@@ -352,6 +353,8 @@ zsx check --no-lint          # skip lint warnings (unused binding, empty for, co
 zsx check --explain-cost    # compile-cost report per file + total
 zsx check --explain-cost --cost-budget 5000  # fail CI when the score exceeds N
 zsx check --format json  # machine-readable diagnostics on stdout
+zsx watch                # re-run check after every .zsx edit
+zsx watch --once         # one pass (CI)
 ```
 
 ## Migration
@@ -411,13 +414,15 @@ From a ZSX checkout, `zsx init` creates a buildable starter:
 ```bash
 zsx init myapp                     # app template
 zsx init mylib --template lib      # library + test step
+zsx init mysite --template web     # static HTML to stdout
 zsx init myapp --force             # overwrite template files
 cd myapp && zig build run
 ```
 
 The generated `build.zig.zon` depends on the checkout by canonical relative
 path, so the first build works offline. `app` renders a stub label; `lib` gets
-a `zig build test` step. `web`, `tui`, `zsx add`, and published-package
+a `zig build test` step; `web` renders the same view through the HTML adapter
+(`zig build run` prints markup). `tui`, `zsx add`, and published-package
 templates are deferred.
 
 ## Environment check
@@ -515,13 +520,20 @@ zig build snapshot                    # generate playground screenshot (macOS)
 | `src/adapters/dvui.zig` | DVUI on SDL3 |
 | `src/adapters/nanoui.zig` | Nanoui on Metal |
 | `src/adapters/html.zig` | plain HTML + inline styles |
+| `src/adapters/headless.zig` | headless scene → layout, draw list, a11y, PNG |
+| `src/rt/backend.zig` | backend contract v1 (`verifyBackend`, capabilities), capability lints |
+| `src/lib/layout.zig` | pure flexbox layout engine (deterministic, allocation-free) |
+| `src/lib/raster.zig` | deterministic RGBA software rasterizer + PNG encoder |
+| `src/lib/headless.zig` | retained scene, draw list, a11y tree, optional PNG |
+| `src/rt/conformance.zig` | 320-case backend conformance corpus + report |
+| `spec/conformance/` | committed per-backend conformance report |
 | `src/views/*.zsx` | demo views |
 | `examples/consumer/` | fetchable-path example |
 | `examples/checker/` | checker-as-library example |
 
 **Adding a component** goes in `src/lib/shadcn.zig` as an `inline fn`. Public functions with a `self: anytype` first parameter work as both bare tags (`<Button>` via `ctx.Button`) and path tags (`<shadcn.Button>` via `shadcn.Button`).
 
-**Adding an adapter** goes in `src/adapters/<name>.zig`, implementing the same primitive surface as the existing three. No registry, no plugin loader — import at the callsite.
+**Adding an adapter** goes in `src/adapters/<name>.zig`, implementing the same primitive surface as the existing three and declaring `pub const caps`; add a `verifyBackend` test so contract drift fails at build time. No registry, no plugin loader, no runtime dispatch — import at the callsite.
 
 ## Status
 
