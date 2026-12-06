@@ -30,7 +30,7 @@ pub const Component = struct {
 };
 
 /// Props every generated component call may carry.
-pub const common_props = [_][]const u8{ "class", "id_extra" };
+pub const common_props = [_][]const u8{ "class", "id_extra", "fallback" };
 
 pub const components = [_]Component{
     .{ .name = "Alert", .props = &.{ "variant", "title", "text" }, .slots = &.{"content"}, .enums = &.{.{ .name = "variant", .values = &.{ "info", "success", "warning", "error" } }} },
