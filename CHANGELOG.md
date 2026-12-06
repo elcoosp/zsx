@@ -3,6 +3,44 @@
 ## Unreleased
 
 ### Added
+- **Backend conformance suite first slice (M4 WP 4.6).** `zsx.conformance`
+  expresses 320 scenarios once as backend-independent trees and runs them
+  against headless (exact a11y tree, counts, draw text), HTML (semantic counts
+  and label order) and the DVUI/Nanoui stubs (primitive counters).
+  `zig build conformance` emits/diffs `spec/conformance/report.json` with
+  per-backend pass/fail detail. Adapters now accept optional option fields
+  uniformly, and HTML toggles carry `role="switch"`.
+- **Headless backend first slice (M4 WP 4.5).** `zsx.headless` retains a scene
+  tree, lays it out with `zsx.layout`, paints an RGBA `zsx.raster` canvas and
+  emits a flat draw list, an accessibility tree (roles, names, values, bounds,
+  focusable/checked) and an optional deterministic PNG. `src/adapters/headless.zig`
+  implements the full backend contract with all twelve primitives and is
+  verified by `zsx.backend.verifyBackend`. No window, GPU, font or platform
+  dependency; text painting takes a caller `GlyphSource`.
+- **Deterministic CPU rasterizer (M4 WP 4.4, ADR-0011).** `zsx.raster` draws
+  RGBA8 rects, rounded rects, strokes, soft shadows, images and glyph text
+  with 4×4 coverage and integer source-over blending. Clipping is always
+  applied; text/images are caller data. `toPng` writes valid deterministic
+  PNGs via stored deflate blocks and CRC32/Adler32.
+- **Pure flexbox layout engine (M4 WP 4.3, ADR-0010).** `zsx.layout` lays out a
+  flat node tree into caller-owned boxes with no allocation: row/column,
+  padding, gap, auto/px/percent sizes, min/max clamps, proportional flex grow,
+  align/justify, absolute children, text measurement and aspect ratios.
+  Deterministic unit tests cover nesting, percentages and error paths.
+- **Backend contract v1 (M4 WP 4.1, RFC-0002).** `zsx.backend` adds
+  declarative capability records plus `verifyBackend(B)`, a comptime check for
+  missing primitives, wrong arities/types/returns and undeclared capabilities.
+  The dvui, nanoui and HTML adapters declare `caps`; tests verify all shipped
+  adapters. No runtime dispatch or generated-code change.
+- **Capability lints (M4 WP 4.2).** `.zsxmap` schema 4 adds per-element `caps`
+  and a sorted `requires_caps` summary. `zsx-gen --caps layout_stack,…` (and
+  `Options.caps` in `addViews`) fails generation with a `.zsx` line/column when
+  a view needs an undeclared backend capability; `fallback="<tag>"` overrides
+  the requirement and is stripped from generated component props.
+- **`zsx watch` (M3 WP 3.1).** Portable content-hash polling re-runs `zsx
+  check` whenever a `.zsx` file is added, modified or removed. `--interval MS`
+  tunes the poll period and `--once` runs a single pass for CI; check errors
+  keep the watcher alive instead of terminating it.
 - **LSP semantic tokens, rename and document highlights (M3 WP 3.3).**
   Semantic tokens classify tag names, attributes, string values, utility-class
   tokens, expressions and control markers from the shared scanner, so editor
@@ -54,11 +92,13 @@
   has a page under `docs/errors/` with severity, cause, fix and an example;
   `zsx explain ZSX0001` prints one (also accepts `zsx1`/`1`). `check-docs` fails
   when a code has no page and checks the index links. Public as `zsx.explain`.
-- **`zsx init` (M3 WP 3.7, app/lib slice).** Creates an app or library
-  project that depends on the current ZSX checkout by canonical relative path,
-  so the first `zig build` is offline. Template files are planned by
-  `src/rt/init.zig` (public `zsx.init`) and written by the CLI; `--force`
-  overwrites. Verified by generating and building both templates locally.
+- **`zsx init` (M3 WP 3.7, app/lib/web slice).** Creates an app, library or
+  static-web project that depends on the current ZSX checkout by canonical
+  relative path, so the first `zig build` is offline. The `web` template wires
+  the HTML adapter to a small writer and prints markup from `zig build run`.
+  Template files are planned by `src/rt/init.zig` (public `zsx.init`) and
+  written by the CLI; `--force` overwrites. Verified by generating and building
+  every template locally.
 - **`zsx doctor` (M3 WP 3.8).** Reports the ZSX version, Zig version (minimum
   `0.17.0`), optional ZLS, optional SDL3 (`pkg-config`), editor configuration,
   and the `.zsx` file count. Missing required checks exit 1; optional gaps only
