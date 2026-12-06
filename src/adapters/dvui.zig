@@ -1,7 +1,33 @@
 const std = @import("std");
 
+fn Unwrapped(comptime T: type) type {
+    return if (@typeInfo(T) == .optional) @typeInfo(T).optional.child else T;
+}
+
+fn present(v: anytype) ?Unwrapped(@TypeOf(v)) {
+    if (comptime @typeInfo(@TypeOf(v)) == .optional) {
+        if (v) |inner| return inner;
+        return null;
+    }
+    return v;
+}
+
 pub fn Adapter(comptime dvui: type) type {
     return struct {
+        pub const caps = .{
+            .layout_stack = true,
+            .layout_row = true,
+            .content_text = true,
+            .content_divider = true,
+            .input_button = true,
+            .input_text_entry = true,
+            .input_textarea = true,
+            .input_checkbox = true,
+            .input_slider = true,
+            .input_toggle = true,
+            .feedback_progress = true,
+            .feedback_skeleton = true,
+        };
         pub fn column(c: anytype, opts: anytype) Box {
             _ = c;
             return openBox(dvui, dvui.enums.Direction.vertical, opts);
@@ -25,7 +51,7 @@ pub fn Adapter(comptime dvui: type) type {
                 var init = dvui.TextEntryWidget.InitOptions{};
                 init.text = .{ .buffer = buffer };
                 if (@hasField(@TypeOf(opts), "placeholder")) {
-                    if (opts.placeholder) |p| init.placeholder = p;
+                    if (present(opts.placeholder)) |p| init.placeholder = p;
                 }
                 var o = optionsFrom(dvui, opts);
                 // DVUI TextEntryWidget has no intrinsic size — give it one
@@ -55,12 +81,16 @@ pub fn Adapter(comptime dvui: type) type {
             _ = c;
             if (@hasDecl(dvui, "progress")) {
                 const clamped = if (value < 0.0) 0.0 else if (value > 1.0) 1.0 else value;
-                const init = dvui.Progress_InitOptions{ .percent = clamped * 100.0 };
-                var o = optionsFrom(dvui, opts);
-                if (o.min_size_content == null) {
-                    o.min_size_content = .{ .w = 240, .h = 8 };
+                if (@hasDecl(dvui, "Progress_InitOptions")) {
+                    const init = dvui.Progress_InitOptions{ .percent = clamped * 100.0 };
+                    var o = optionsFrom(dvui, opts);
+                    if (o.min_size_content == null) {
+                        o.min_size_content = .{ .w = 240, .h = 8 };
+                    }
+                    dvui.progress(@src(), init, o);
+                } else {
+                    dvui.progress(@src(), clamped, optionsFrom(dvui, opts));
                 }
-                dvui.progress(@src(), init, o);
             }
         }
 
@@ -102,7 +132,9 @@ pub fn Adapter(comptime dvui: type) type {
             _ = c;
             var o = optionsFrom(dvui, opts);
             if (@hasField(@TypeOf(opts), "width") and @hasField(@TypeOf(opts), "height")) {
-                o.min_size_content = .{ .w = opts.width, .h = opts.height };
+                if (present(opts.width)) |w| {
+                    if (present(opts.height)) |h| o.min_size_content = .{ .w = w, .h = h };
+                }
             } else if (o.min_size_content == null) {
                 o.min_size_content = .{ .w = 200, .h = 16 };
             }
@@ -114,10 +146,10 @@ pub fn Adapter(comptime dvui: type) type {
             // CRITICAL: box widgets do not paint their color_fill unless
             // background = true. Without this, min_size_content reserves
             // layout space (visible gap) but nothing renders.
-            o.background = true;
+            if (@hasField(@TypeOf(o), "background")) o.background = true;
             // Box widgets do not participate in parent gap; add vertical
             // margin so stacked skeletons have visible spacing.
-            if (o.margin == null) {
+            if (@hasField(@TypeOf(o), "margin") and o.margin == null) {
                 o.margin = .{ .x = 0, .y = 4, .w = 0, .h = 4 };
             }
             var b = dvui.box(@src(), .{ .dir = .horizontal }, o);
@@ -138,53 +170,64 @@ pub fn Adapter(comptime dvui: type) type {
         fn optionsFrom(dvui_mod: type, opts: anytype) dvui_mod.Options {
             var o = dvui_mod.Options{};
             if (@hasField(@TypeOf(opts), "color_fill")) {
-                const c = opts.color_fill;
-                o.color_fill = .{ .color = .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a } };
+                if (present(opts.color_fill)) |c| {
+                    o.color_fill = .{ .color = .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a } };
+                }
             }
             if (@hasField(@TypeOf(opts), "color_text")) {
-                const c = opts.color_text;
-                o.color_text = .{ .color = .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a } };
+                if (present(opts.color_text)) |c| {
+                    o.color_text = .{ .color = .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a } };
+                }
             }
             if (@hasField(@TypeOf(opts), "padding")) {
-                const p = opts.padding;
-                o.padding = .{ .x = p.x, .y = p.y, .w = p.w, .h = p.h };
+                if (present(opts.padding)) |p| {
+                    o.padding = .{ .x = p.x, .y = p.y, .w = p.w, .h = p.h };
+                }
             }
             if (@hasField(@TypeOf(opts), "radius")) {
-                if (@hasField(dvui_mod.Options, "radius")) o.radius = opts.radius;
-                if (@hasField(dvui_mod.Options, "corners")) {
-                    const r = opts.radius;
-                    o.corners = .{ .tl = .round(r), .tr = .round(r), .br = .round(r), .bl = .round(r) };
+                if (present(opts.radius)) |radius| {
+                    if (@hasField(dvui_mod.Options, "radius")) o.radius = radius;
+                    if (@hasField(dvui_mod.Options, "corners")) {
+                        o.corners = .{ .tl = .round(radius), .tr = .round(radius), .br = .round(radius), .bl = .round(radius) };
+                    }
                 }
             }
             if (@hasField(@TypeOf(opts), "gap")) {
-                if (@hasField(dvui_mod.Options, "gap")) o.gap = opts.gap;
+                if (present(opts.gap)) |gap| {
+                    if (@hasField(dvui_mod.Options, "gap")) o.gap = gap;
+                }
             }
             if (@hasField(@TypeOf(opts), "expand")) {
-                if (@hasField(dvui_mod.Options, "expand")) {
-                    o.expand = switch (opts.expand) {
-                        .none => .none,
-                        .horizontal => .horizontal,
-                        .vertical => .vertical,
-                        .both => .both,
-                    };
+                if (present(opts.expand)) |expand| {
+                    if (@hasField(dvui_mod.Options, "expand")) {
+                        o.expand = switch (expand) {
+                            .none => .none,
+                            .horizontal => .horizontal,
+                            .vertical => .vertical,
+                            .both => .both,
+                        };
+                    }
                 }
             }
             if (@hasField(@TypeOf(opts), "id_extra")) {
-                if (@hasField(dvui_mod.Options, "id_extra")) o.id_extra = opts.id_extra;
+                if (present(opts.id_extra)) |id| {
+                    if (@hasField(dvui_mod.Options, "id_extra")) o.id_extra = id;
+                }
             }
             if (@hasField(dvui_mod.Options, "font")) {
                 var needs_font = false;
                 var font = dvui_mod.Font.theme(.body);
                 if (@hasField(@TypeOf(opts), "font_size")) {
-                    const fs = opts.font_size;
-                    font.size = if (@TypeOf(fs) == f32) fs else if (@TypeOf(fs) == comptime_float) @floatCast(fs) else @as(f32, @floatFromInt(fs));
-                    needs_font = true;
+                    if (present(opts.font_size)) |fs| {
+                        font.size = fs;
+                        needs_font = true;
+                    }
                 }
                 if (@hasField(@TypeOf(opts), "font_weight")) {
-                    const fw = opts.font_weight;
-                    const w: u32 = if (@TypeOf(fw) == u32) fw else if (@TypeOf(fw) == comptime_int) @intCast(fw) else @as(u32, @intFromFloat(fw));
-                    font.weight = if (w >= 600) .bold else .normal;
-                    needs_font = true;
+                    if (present(opts.font_weight)) |weight| {
+                        font.weight = if (weight >= 600) .bold else .normal;
+                        needs_font = true;
+                    }
                 }
                 if (needs_font) o.font = font;
             }
@@ -254,6 +297,18 @@ pub const StubDvui = struct {
     pub fn labelsRendered() usize {
         return _labels_rendered;
     }
+    pub fn textAreasRendered() usize {
+        return _text_areas_rendered;
+    }
+    pub fn checkboxesRendered() usize {
+        return _checkboxes_rendered;
+    }
+    pub fn togglesRendered() usize {
+        return _toggles_rendered;
+    }
+    pub fn skeletonsRendered() usize {
+        return _skeletons_rendered;
+    }
     pub fn lastButtonPadding() ?Rect {
         return _last_button_padding;
     }
@@ -283,6 +338,13 @@ pub const StubDvui = struct {
         _last_button_padding = null;
         _last_button_radius = null;
         _text_entries_rendered = 0;
+        _text_areas_rendered = 0;
+        _checkboxes_rendered = 0;
+        _progresses_rendered = 0;
+        _dividers_rendered = 0;
+        _sliders_rendered = 0;
+        _toggles_rendered = 0;
+        _skeletons_rendered = 0;
     }
     pub fn box(src: anytype, init: anytype, opts: Options) *BoxWidget {
         _ = src;
