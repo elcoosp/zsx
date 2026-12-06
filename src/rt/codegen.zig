@@ -413,6 +413,9 @@ const Emitter = struct {
         var out = std.array_list.Managed(u8).init(self.a);
         try writeFmt(self.a, &out, ".{{.id_extra = {s}", .{try self.idExpr(base, loops)});
         for (el.attributes, 0..) |attr, ai| {
+            // `fallback=` is consumed by the capability linter (WP 4.2); it is
+            // not a component field.
+            if (std.mem.eql(u8, attr.name, "fallback")) continue;
             try writeFmt(self.a, &out, ", .{s} = ", .{try self.attrFieldName(attr.name)});
             if (isEventAttr(attr.name)) {
                 switch (attr.value) {
