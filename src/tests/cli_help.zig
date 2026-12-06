@@ -21,7 +21,7 @@ test "cli: man page mentions every command" {
     defer arena.deinit();
     const man = try readFile(arena.allocator(), "docs/man/zsx.1");
     const commands = [_][]const u8{
-        "fmt", "check", "migrate", "build", "doctor", "doc", "init", "explain", "lsp", "version",
+        "fmt", "check", "watch", "migrate", "build", "doctor", "doc", "init", "explain", "lsp", "version",
     };
     for (commands) |cmd| {
         const needle = try std.fmt.allocPrint(arena.allocator(), ".B {s}", .{cmd});
