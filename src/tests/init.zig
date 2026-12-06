@@ -34,3 +34,20 @@ test "init: lib plan builds tests" {
     try std.testing.expect(find(files, "src/lib.zig") != null);
     try std.testing.expect(find(files, "src/main.zig") == null);
 }
+
+test "init: web plan renders through the html adapter" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+
+    const files = try init_mod.plan(a, .web, "../..");
+    try std.testing.expectEqual(@as(usize, 5), files.len);
+    const build = find(files, "build.zig").?;
+    try std.testing.expect(std.mem.indexOf(u8, build.contents, "zsx.addViews") != null);
+    try std.testing.expect(std.mem.indexOf(u8, build.contents, "b.installArtifact") != null);
+    const main = find(files, "src/main.zig").?;
+    try std.testing.expect(std.mem.indexOf(u8, main.contents, "html.Adapter") != null);
+    try std.testing.expect(std.mem.indexOf(u8, main.contents, "home.view") != null);
+    try std.testing.expect(find(files, "src/stub.zig") != null);
+    try std.testing.expect(find(files, "src/views/home.zsx") != null);
+}
