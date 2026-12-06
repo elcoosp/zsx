@@ -117,7 +117,7 @@ test "sourcemap: toJson is stable for a real preprocess result" {
     ;
     const r = try preprocess.preprocessWithMap(a, src, "src/views/one.zsx", 0);
     const json = try r.map.toJson(a);
-    try std.testing.expect(std.mem.startsWith(u8, json, "{\"schema\":3,\"source\":\"src/views/one.zsx\""));
+    try std.testing.expect(std.mem.startsWith(u8, json, "{\"schema\":4,\"source\":\"src/views/one.zsx\""));
     try std.testing.expect(std.mem.indexOf(u8, json, "\"elements\":[{\"tag\":\"label\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"blocks\":[{\"index\":0") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"mappings\":\"") != null);
@@ -161,7 +161,7 @@ test "sourcemap: generated statement lines map to source columns (schema 2)" {
     try std.testing.expect(hit);
 }
 
-test "sourcemap: schema 3 records slots, props and source offsets" {
+test "sourcemap: schema 4 records slots, props and source offsets" {
     var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -244,4 +244,103 @@ test "sourcemap: hoisted handler lines map to the event attribute" {
     }
     try std.testing.expect(saw_body);
     try std.testing.expect(std.mem.indexOf(u8, r.code, "//@zsxmap:") == null);
+}
+
+test "sourcemap: schema 4 records requires_caps and fallback overrides" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src =
+        \\pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+        \\    zsx!{
+        \\        <column>
+        \\            <Input/>
+        \\            <Button fallback="label">ok</Button>
+        \\        </column>
+        \\    }
+        \\}
+    ;
+    const r = try preprocess.preprocessWithMap(a, src, "src/views/caps.zsx", 0);
+    try std.testing.expect(contains(r.map.requires_caps, "layout_stack"));
+    try std.testing.expect(contains(r.map.requires_caps, "input_text_entry"));
+    try std.testing.expect(!contains(r.map.requires_caps, "input_button"));
+    try std.testing.expectEqualStrings("input_text_entry", r.map.elements[1].caps[0]);
+    try std.testing.expectEqualStrings("content_text", r.map.elements[2].caps[0]);
+    const json = try r.map.toJson(a);
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"requires_caps\":[\"content_text\",\"input_text_entry\",\"layout_stack\"]") != null);
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"caps\":[\"input_text_entry\"]") != null);
+}
+
+test "sourcemap: firstMissingCapability reports the first unsupported element" {
+    const map = sourcemap.Map{
+        .source = "x.zsx",
+        .generated_lines = 1,
+        .blocks = &.{},
+        .elements = &.{
+            .{ .tag = "column", .source_off = 10, .component = false, .caps = &.{"layout_stack"} },
+            .{ .tag = "Input", .source_off = 42, .component = true, .caps = &.{"input_text_entry"} },
+        },
+    };
+    var caps: @import("../rt/backend.zig").Capabilities = .{ .layout_stack = true };
+    const missing = sourcemap.firstMissingCapability(map, caps).?;
+    try std.testing.expectEqualStrings("input_text_entry", missing.cap);
+    try std.testing.expectEqualStrings("Input", missing.tag);
+    try std.testing.expectEqual(@as(usize, 42), missing.source_off);
+    caps.input_text_entry = true;
+    try std.testing.expect(sourcemap.firstMissingCapability(map, caps) == null);
+}
+
+test "sourcemap: 30 capability lint negative cases" {
+    const backend = @import("../rt/backend.zig");
+    const Case = struct { tag: []const u8, cap: []const u8 };
+    const cases = [_]Case{
+        .{ .tag = "column", .cap = "layout_stack" },
+        .{ .tag = "row", .cap = "layout_row" },
+        .{ .tag = "label", .cap = "content_text" },
+        .{ .tag = "button", .cap = "input_button" },
+        .{ .tag = "Button", .cap = "input_button" },
+        .{ .tag = "Checkbox", .cap = "input_checkbox" },
+        .{ .tag = "Divider", .cap = "content_divider" },
+        .{ .tag = "Input", .cap = "input_text_entry" },
+        .{ .tag = "Textarea", .cap = "input_textarea" },
+        .{ .tag = "Progress", .cap = "feedback_progress" },
+        .{ .tag = "Skeleton", .cap = "feedback_skeleton" },
+        .{ .tag = "Slider", .cap = "input_slider" },
+        .{ .tag = "Switch", .cap = "input_toggle" },
+        .{ .tag = "Badge", .cap = "content_text" },
+        .{ .tag = "Caption", .cap = "content_text" },
+        .{ .tag = "Heading", .cap = "content_text" },
+        .{ .tag = "Label", .cap = "content_text" },
+        .{ .tag = "Link", .cap = "content_text" },
+        .{ .tag = "Breadcrumb", .cap = "content_text" },
+        .{ .tag = "Pagination", .cap = "content_text" },
+        .{ .tag = "Card", .cap = "layout_stack" },
+        .{ .tag = "Section", .cap = "layout_stack" },
+        .{ .tag = "Tabs", .cap = "layout_stack" },
+        .{ .tag = "Alert", .cap = "layout_stack" },
+        .{ .tag = "ui.column", .cap = "layout_stack" },
+        .{ .tag = "ui.Button", .cap = "input_button" },
+        .{ .tag = "shadcn.Input", .cap = "input_text_entry" },
+        .{ .tag = "components.Textarea", .cap = "input_textarea" },
+        .{ .tag = "widgets.Progress", .cap = "feedback_progress" },
+        .{ .tag = "app.Switch", .cap = "input_toggle" },
+    };
+    const empty: backend.Capabilities = .{};
+    for (cases) |case| {
+        const map = sourcemap.Map{
+            .source = "neg.zsx",
+            .generated_lines = 1,
+            .blocks = &.{},
+            .elements = &.{.{
+                .tag = case.tag,
+                .source_off = 7,
+                .component = false,
+                .caps = &.{case.cap},
+            }},
+        };
+        const missing = sourcemap.firstMissingCapability(map, empty).?;
+        try std.testing.expectEqualStrings(case.cap, missing.cap);
+        try std.testing.expectEqualStrings(case.tag, missing.tag);
+        try std.testing.expectEqualStrings(case.cap, @tagName(backend.tagCapability(case.tag).?));
+    }
 }
