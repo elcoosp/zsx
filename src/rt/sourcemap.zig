@@ -18,12 +18,17 @@
 //! Schema 3 adds `elements`: document-order element/component instances with
 //! their source offset, closed props (name, kind, value, offset) and the slots
 //! a component is given. `components`/`events` remain as sorted summary lists.
+//!
+//! Schema 4 adds capability metadata (M4 WP 4.2): each element records the
+//! backend capabilities its tag requires (after `fallback=` override) and the
+//! document carries a sorted, de-duplicated `requires_caps` summary.
 
 const std = @import("std");
 const ast = @import("ast.zig");
 const registry = @import("registry.zig");
+const backend = @import("backend.zig");
 
-pub const schema = 3;
+pub const schema = 4;
 
 pub const BlockMap = struct {
     index: usize,
@@ -64,6 +69,8 @@ pub const ElementMap = struct {
     component: bool,
     props: []const PropMap = &.{},
     slots: []const []const u8 = &.{},
+    /// Capability names required by this element's tag (after `fallback=`).
+    caps: []const []const u8 = &.{},
 };
 
 pub const Map = struct {
@@ -72,6 +79,7 @@ pub const Map = struct {
     blocks: []const BlockMap,
     components: []const []const u8 = &.{},
     events: []const []const u8 = &.{},
+    requires_caps: []const []const u8 = &.{},
     elements: []const ElementMap = &.{},
     mappings: []const Mapping = &.{},
 
@@ -94,6 +102,11 @@ pub const Map = struct {
             if (i != 0) try out.append(',');
             try appendString(&out, e);
         }
+        try out.appendSlice("],\"requires_caps\":[");
+        for (self.requires_caps, 0..) |cap, i| {
+            if (i != 0) try out.append(',');
+            try appendString(&out, cap);
+        }
         try out.appendSlice("],\"elements\":[");
         for (self.elements, 0..) |el, i| {
             if (i != 0) try out.append(',');
@@ -112,6 +125,11 @@ pub const Map = struct {
             for (el.slots, 0..) |slot, j| {
                 if (j != 0) try out.append(',');
                 try appendString(&out, slot);
+            }
+            try out.appendSlice("],\"caps\":[");
+            for (el.caps, 0..) |cap, j| {
+                if (j != 0) try out.append(',');
+                try appendString(&out, cap);
             }
             try out.appendSlice("]}");
         }
@@ -272,13 +290,16 @@ pub fn collect(
     root: ast.Element,
     components: *std.array_list.Managed([]const u8),
     events: *std.array_list.Managed([]const u8),
+    requires_caps: *std.array_list.Managed([]const u8),
     elements: *std.array_list.Managed(ElementMap),
 ) !void {
-    try walk(a, root, components, events, elements);
+    try walk(a, root, components, events, requires_caps, elements);
     std.mem.sort([]const u8, components.items, {}, lessThan);
     std.mem.sort([]const u8, events.items, {}, lessThan);
+    std.mem.sort([]const u8, requires_caps.items, {}, lessThan);
     dedupe(components);
     dedupe(events);
+    dedupe(requires_caps);
 }
 
 fn walk(
@@ -286,6 +307,7 @@ fn walk(
     el: ast.Element,
     components: *std.array_list.Managed([]const u8),
     events: *std.array_list.Managed([]const u8),
+    requires_caps: *std.array_list.Managed([]const u8),
     elements: *std.array_list.Managed(ElementMap),
 ) !void {
     const has_tag = el.tag.len != 0;
@@ -315,6 +337,15 @@ fn walk(
         });
     }
 
+    var cap_list = std.array_list.Managed([]const u8).init(a);
+    if (has_tag and !std.mem.eql(u8, el.tag, "Slot")) {
+        if (elementCapability(el)) |cap| {
+            const name = @tagName(cap);
+            try cap_list.append(@tagName(cap));
+            try requires_caps.append(try a.dupe(u8, name));
+        }
+    }
+
     if (has_tag and !std.mem.eql(u8, el.tag, "Slot")) {
         var slots = std.array_list.Managed([]const u8).init(a);
         var has_content = false;
@@ -336,13 +367,45 @@ fn walk(
             .component = component,
             .props = try props.toOwnedSlice(),
             .slots = try slots.toOwnedSlice(),
+            .caps = try cap_list.toOwnedSlice(),
         });
     }
 
     for (el.children) |c| switch (c) {
-        .element => |child| try walk(a, child, components, events, elements),
+        .element => |child| try walk(a, child, components, events, requires_caps, elements),
         else => {},
     };
+}
+
+/// Capability for an element, honouring `fallback="tag"`: a fallback replaces
+/// the tag's requirement so a view can opt into a backend-provided substitute.
+fn elementCapability(el: ast.Element) ?backend.Capability {
+    for (el.attributes) |attr| {
+        if (!std.mem.eql(u8, attr.name, "fallback")) continue;
+        return switch (attr.value) {
+            .string => |v| backend.tagCapability(v),
+            else => null,
+        };
+    }
+    return backend.tagCapability(el.tag);
+}
+
+/// First element whose required capability is absent from `caps`. Used by
+/// `zsx-gen --caps` to fail a build with a `.zsx` span instead of a backend
+/// call-site error.
+pub const MissingCap = struct {
+    cap: []const u8,
+    tag: []const u8,
+    source_off: usize,
+};
+
+pub fn firstMissingCapability(map: Map, caps: backend.Capabilities) ?MissingCap {
+    for (map.elements) |el| {
+        for (el.caps) |cap| {
+            if (!caps.hasName(cap)) return .{ .cap = cap, .tag = el.tag, .source_off = el.source_off };
+        }
+    }
+    return null;
 }
 
 fn slotName(el: ast.Element) ?[]const u8 {
@@ -418,7 +481,7 @@ test "sourcemap: toJson is deterministic and escapes strings" {
         .events = &.{"click"},
     };
     try std.testing.expectEqualStrings(
-        \\{"schema":3,"source":"we\"ird.zsx","generated_lines":7,"blocks":[{"index":0,"source":[1,3],"generated":[2,4]}],"components":["Card"],"events":["click"],"elements":[],"sources":["we\"ird.zsx"],"mappings":";;;;;;"}
+        \\{"schema":4,"source":"we\"ird.zsx","generated_lines":7,"blocks":[{"index":0,"source":[1,3],"generated":[2,4]}],"components":["Card"],"events":["click"],"requires_caps":[],"elements":[],"sources":["we\"ird.zsx"],"mappings":";;;;;;"}
     , try m.toJson(a));
 }
 
