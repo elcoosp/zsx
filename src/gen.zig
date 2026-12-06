@@ -2,6 +2,7 @@ const std = @import("std");
 const preprocess = @import("rt/preprocess.zig");
 const sourcemap = @import("rt/sourcemap.zig");
 const checker = @import("rt/checker.zig");
+const backend = @import("rt/backend.zig");
 const diag = checker.diag;
 const render = checker.render;
 
@@ -16,6 +17,7 @@ pub fn main(init: std.process.Init) !void {
     var file_index: usize = 0;
     var strategy: []const u8 = "immediate";
     var map_path: ?[]const u8 = null;
+    var caps_arg: ?[]const u8 = null;
 
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
@@ -34,6 +36,9 @@ pub fn main(init: std.process.Init) !void {
         } else if (std.mem.eql(u8, args[i], "--map")) {
             i += 1;
             map_path = args[i];
+        } else if (std.mem.eql(u8, args[i], "--caps")) {
+            i += 1;
+            caps_arg = args[i];
         } else if (std.mem.eql(u8, args[i], "--file-index")) {
             i += 1;
             file_index = std.fmt.parseInt(usize, args[i], 10) catch {
@@ -47,7 +52,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (input == null or output == null or src_name == null) {
-        std.debug.print("usage: zsx-gen --input <path> --output <path> --src-name <name> [--strategy immediate] [--map <path>] [--file-index <n>]\n", .{});
+        std.debug.print("usage: zsx-gen --input <path> --output <path> --src-name <name> [--strategy immediate] [--map <path>] [--file-index <n>] [--caps a,b]\n", .{});
         return error.MissingArgs;
     }
 
@@ -84,6 +89,18 @@ pub fn main(init: std.process.Init) !void {
         return e;
     };
 
+    if (caps_arg) |raw_caps| {
+        const caps = parseCaps(raw_caps) catch return error.BadArgs;
+        if (sourcemap.firstMissingCapability(result.map, caps)) |missing| {
+            const line = sourcemap.lineAt(src_bytes, missing.source_off);
+            const col = sourcemap.colAt(src_bytes, missing.source_off);
+            std.debug.print("{s}:{d}:{d}: error: backend lacks capability '{s}' required by <{s}>; add fallback=\"<tag>\" or choose another backend\n", .{
+                src_name.?, line, col, missing.cap, missing.tag,
+            });
+            return error.ZsxCapabilityFailed;
+        }
+    }
+
     var out = std.array_list.Managed(u8).init(a);
     try out.appendSlice(result.code);
     if (out.items.len != 0 and out.items[out.items.len - 1] != '\n') try out.append('\n');
@@ -103,4 +120,26 @@ pub fn main(init: std.process.Init) !void {
         defer map_file.close(io);
         try map_file.writeStreamingAll(io, map_json);
     }
+}
+
+fn parseCaps(raw: []const u8) !backend.Capabilities {
+    var caps: backend.Capabilities = .{};
+    var it = std.mem.splitScalar(u8, raw, ',');
+    while (it.next()) |name| {
+        if (name.len == 0) continue;
+        if (std.meta.stringToEnum(backend.Capability, name) == null) {
+            std.debug.print("zsx-gen: unknown capability '{s}' (see src/rt/backend.zig)\n", .{name});
+            return error.BadArgs;
+        }
+        caps.set(name);
+    }
+    return caps;
+}
+
+test "gen: capability list parses and rejects unknown names" {
+    const caps = try parseCaps("input_button,content_text");
+    try std.testing.expect(caps.has(.input_button));
+    try std.testing.expect(caps.has(.content_text));
+    try std.testing.expect(!caps.has(.input_select));
+    try std.testing.expectError(error.BadArgs, parseCaps("not-a-cap"));
 }
