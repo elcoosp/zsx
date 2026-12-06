@@ -49,6 +49,7 @@ pub fn preprocessWithMap(a: std.mem.Allocator, source: []const u8, src_name: []c
     var mappings = std.array_list.Managed(sourcemap.Mapping).init(a);
     var components = std.array_list.Managed([]const u8).init(a);
     var events = std.array_list.Managed([]const u8).init(a);
+    var requires_caps = std.array_list.Managed([]const u8).init(a);
     var elements = std.array_list.Managed(sourcemap.ElementMap).init(a);
     // `cursor` mirrors the byte the pass-through loop has consumed so far. It
     // can run past a segment's start when a block emitted below swallows the
@@ -79,7 +80,7 @@ pub fn preprocessWithMap(a: std.mem.Allocator, source: []const u8, src_name: []c
         const split = try codegen.emitBlockMapped(a, el, src_name, block_idx - 1, source);
         if (try mentionsStd(a, split.code)) needs_std = true;
         try preamble_acc.appendSlice(split.preamble);
-        try sourcemap.collect(a, el, &components, &events, &elements);
+        try sourcemap.collect(a, el, &components, &events, &requires_caps, &elements);
 
         const generated_start = sourcemap.countLines(out.items) + 1;
         // WP 2.7: `const v = zsx!{…};`, `foo(zsx!{…})`, `return zsx!{…};`.
@@ -140,6 +141,7 @@ pub fn preprocessWithMap(a: std.mem.Allocator, source: []const u8, src_name: []c
             .blocks = try blocks_map.toOwnedSlice(),
             .components = try components.toOwnedSlice(),
             .events = try events.toOwnedSlice(),
+            .requires_caps = try requires_caps.toOwnedSlice(),
             .elements = try elements.toOwnedSlice(),
             .mappings = try mappings.toOwnedSlice(),
         },
