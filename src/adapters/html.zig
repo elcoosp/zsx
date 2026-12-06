@@ -7,6 +7,20 @@ const std = @import("std");
 
 pub fn Adapter(comptime W: type) type {
     return struct {
+        pub const caps = .{
+            .layout_stack = true,
+            .layout_row = true,
+            .content_text = true,
+            .content_divider = true,
+            .input_button = true,
+            .input_text_entry = true,
+            .input_textarea = true,
+            .input_checkbox = true,
+            .input_slider = true,
+            .input_toggle = true,
+            .feedback_progress = true,
+            .feedback_skeleton = true,
+        };
         pub const Box = struct {
             w: *W,
             pub fn end(self: Box) void {
@@ -86,29 +100,35 @@ pub fn Adapter(comptime W: type) type {
         }
 
         pub fn toggle(c: *W, label: []const u8, value: *bool, opts: anytype) bool {
-            return checkbox(c, label, value, opts);
+            _ = opts;
+            writeRaw(c, "<label><input type=\"checkbox\" role=\"switch\"");
+            if (value.*) writeRaw(c, " checked");
+            writeRaw(c, ">");
+            writeEscaped(c, label);
+            writeRaw(c, "</label>");
+            return false;
         }
 
         pub fn skeleton(c: *W, opts: anytype) void {
             writeRaw(c, "<div class=\"skeleton\"");
             var style_started = false;
             if (comptime @hasField(@TypeOf(opts), "width")) {
-                const w_raw = opts.width;
-                const w_f: f32 = comptime toFloat(@TypeOf(w_raw), w_raw);
-                const w_px: u32 = @intFromFloat(w_f);
-                var buf: [32]u8 = undefined;
-                const s = std.fmt.bufPrint(&buf, " style=\"width:{d}px", .{w_px}) catch "";
-                writeRaw(c, s);
-                style_started = true;
+                if (numberValue(opts.width)) |w| {
+                    const w_px: u32 = @intFromFloat(w);
+                    var buf: [32]u8 = undefined;
+                    const s = std.fmt.bufPrint(&buf, " style=\"width:{d}px", .{w_px}) catch "";
+                    writeRaw(c, s);
+                    style_started = true;
+                }
             }
             if (comptime @hasField(@TypeOf(opts), "height")) {
-                const h_raw = opts.height;
-                const h_f: f32 = comptime toFloat(@TypeOf(h_raw), h_raw);
-                const h_px: u32 = @intFromFloat(h_f);
-                if (style_started) {
-                    var buf: [32]u8 = undefined;
-                    const s = std.fmt.bufPrint(&buf, ";height:{d}px", .{h_px}) catch "";
-                    writeRaw(c, s);
+                if (numberValue(opts.height)) |h| {
+                    const h_px: u32 = @intFromFloat(h);
+                    if (style_started) {
+                        var buf: [32]u8 = undefined;
+                        const s = std.fmt.bufPrint(&buf, ";height:{d}px", .{h_px}) catch "";
+                        writeRaw(c, s);
+                    }
                 }
             }
             if (style_started) writeRaw(c, "\"");
@@ -130,6 +150,19 @@ pub fn Adapter(comptime W: type) type {
             writeInlineStyle(c, opts);
             writeDataId(c, opts);
             writeRaw(c, ">");
+        }
+
+        fn numberValue(v: anytype) ?f32 {
+            const T = @TypeOf(v);
+            if (comptime @typeInfo(T) == .optional) {
+                if (v) |inner| return numberValue(inner);
+                return null;
+            }
+            return switch (@typeInfo(T)) {
+                .int, .comptime_int => @floatFromInt(v),
+                .float, .comptime_float => @floatCast(v),
+                else => null,
+            };
         }
 
         // toFloat: comptime-coerce any numeric type to f32
