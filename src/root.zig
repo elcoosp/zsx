@@ -65,6 +65,18 @@ test {
     _ = @import("rt/zigscope.zig");
     // M2 WP 2.1: typed HIR builder + dump goldens.
     _ = @import("tests/hir.zig");
+    // M3 WP 3.1: `zsx watch` content-hash diffing.
+    _ = @import("rt/watch.zig");
+    // M4 WP 4.3: pure flexbox layout engine.
+    _ = @import("tests/layout.zig");
+    // M4 WP 4.4: deterministic CPU rasterizer.
+    _ = @import("tests/raster.zig");
+    // M4 WP 4.5: headless backend (layout + raster + a11y + draw list).
+    _ = @import("tests/headless.zig");
+    // M4 WP 4.6: one conformance corpus across every backend.
+    _ = @import("tests/conformance.zig");
+    // M4 WP 4.7: Testing-Library-style headless harness.
+    _ = @import("tests/test_harness.zig");
 }
 
 test {
@@ -78,4 +90,8 @@ test {
 }
 test {
     _ = @import("tests/explain.zig");
+}
+test {
+    // M4 WP 4.1: backend contract v1 + verifyBackend.
+    _ = @import("tests/backend.zig");
 }
