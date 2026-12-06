@@ -31,16 +31,21 @@ lives in `.zig-cache` and is imported by module name.
 | `src/rt/lossless.zig` | lossless front-end: typed byte-exact segmentation + re-emission (S1+S2) |
 | `src/rt/zigscope.zig` | lexical Zig scope tracker for expression-view captures |
 | `src/lib/style.zig` | comptime class → `Style` resolver (components) |
+| `src/lib/layout.zig` | pure flexbox layout engine (WP 4.3) |
+| `src/lib/raster.zig` | deterministic RGBA rasterizer + PNG (WP 4.4) |
+| `src/lib/headless.zig` | headless scene → layout, draw list, a11y, PNG (WP 4.5) |
+| `src/rt/conformance.zig` | one 320-case corpus run against every backend (WP 4.6) |
 | `src/gen.zig` | `zsx-gen` host executable |
 | `zsx.zig` | `addViews` / `addViewsLocal` build helpers |
 | `src/cli.zig` | `zsx` CLI (`fmt`, `check --format json`, `gen`, …) |
 | `src/lib/shadcn.zig` | shadcn-inspired components |
-| `src/adapters/*.zig` | dvui, nanoui, html backends + stubs |
+| `src/adapters/*.zig` | dvui, nanoui, html, headless backends + stubs |
 | `src/views/*.zsx` | demo views used by tests and goldens |
 | `src/tests/*.zig` | split test suites (M0 0.6) |
 | `spec/golden/` | committed golden output of `zsx-gen` |
 | `spec/cli/help.txt` | reviewed `zsx --help` snapshot |
 | `spec/grammar/` | RFC-0001 conformance corpus (valid + deliberately invalid fixtures) |
+| `spec/conformance/` | per-backend conformance report JSON (`zig build conformance`) |
 | `spec/ast/` | CST → AST lowering dump goldens (`.zsx` + `.txt` pairs) |
 | `spec/hir/` | HIR dump goldens (`.zsx` + `.txt` pairs), `zig build hir-golden` |
 | `spec/diagnostics/` | rendered diagnostic snapshot corpus (all codes × context 0–3) |
@@ -64,6 +69,8 @@ zig build check-docs        # required docs exist + relative links resolve
 zig build golden            # diff generated views against spec/golden
 zig build golden -Dupdate-golden   # regenerate goldens (review the diff!)
 zig build hir-golden        # regenerate spec/hir HIR dumps (review the diff!)
+zig build conformance       # compare spec/conformance/report.json (all backends)
+zig build conformance -Dupdate-conformance  # rewrite the report (review the diff!)
 zig build bench-smoke       # fast benchmark sanity check
 zig build fuzz              # 20k fuzz cases (-Dfuzz-iterations/-Dfuzz-seed)
 zig build bench             # full benchmark, writes bench/baseline.json
