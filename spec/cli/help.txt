@@ -11,11 +11,14 @@ commands:
                                      --cost-budget N fails when the score > N
                                      --format json prints machine-readable
                                      diagnostics (stdout) instead of code frames
+  watch [paths...]                   re-run check when .zsx files change
+                                     --interval MS poll period (default 500)
+                                     --once check once and exit
   migrate [--check|--write] [paths...]  rewrite legacy markup (on_click=, {{endif}})
   build [zig-build-args...]          run `zig build` and map cache diagnostics to .zsx
   doctor                             check Zig, ZLS, SDL3 and editor setup
   doc [Component]                    list components or show one component's props/slots
-  init [dir] [--template app|lib]    create a project from the local checkout
+  init [dir] [--template app|lib|web] create a project from the local checkout
          [--force]
   explain ZSX0xxx                    print the docs page for a diagnostic code
   lsp                                run the language server over stdio
