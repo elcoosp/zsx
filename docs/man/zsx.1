@@ -27,6 +27,17 @@ Validate markup structure, props, classes and Zig-side syntax. Supports
 and
 .BR --explain-cost .
 .TP
+.B watch
+Re-run
+.B check
+when
+.B .zsx
+files are added, modified or removed.
+.B --interval MS
+sets the poll period (default 500) and
+.B --once
+runs one pass for CI.
+.TP
 .B migrate
 Rewrite legacy markup such as
 .B on_click=
@@ -49,7 +60,7 @@ props, enum values, slots and events.
 .TP
 .B init
 Create a project from the local checkout
-.RB ( --template app|lib ).
+.RB ( --template app|lib|web ).
 .TP
 .B explain
 Print the documentation page for a diagnostic code such as
