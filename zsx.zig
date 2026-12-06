@@ -34,6 +34,21 @@ pub const View = struct {
 /// allocation. `Callback(T).init(ctx, f)` then `.call(arg)`.
 pub const Callback = @import("src/lib/callback.zig").Callback;
 
+/// Pure flexbox subset used by the headless backend and test harness (M4).
+pub const layout = @import("src/lib/layout.zig");
+
+/// Deterministic CPU rasterizer used by the headless backend (M4).
+pub const raster = @import("src/lib/raster.zig");
+
+/// Headless backend: retained scene, a11y tree, draw list and optional PNG.
+pub const headless = @import("src/lib/headless.zig");
+
+/// Backend conformance suite: scenarios, runners and report JSON (M4).
+pub const conformance = @import("src/rt/conformance.zig");
+
+/// Testing-Library-style harness over the headless backend (M4).
+pub const testing = @import("src/lib/test_harness.zig");
+
 pub const NamedImport = struct { name: []const u8, module: *std.Build.Module };
 
 /// Lowering strategy (master-plan §3.4). Only `immediate` is implemented in
@@ -68,6 +83,11 @@ pub const Options = struct {
     recursive: bool = false,
     /// File names (not paths) to skip when scanning `dir`.
     exclude: []const []const u8 = &.{},
+    /// Optional backend capabilities. When set, generation fails if a view
+    /// needs a capability absent here; `fallback="<tag>"` on an element
+    /// replaces its requirement. Leave `null` to only record `requires_caps`
+    /// in the manifest.
+    caps: ?backend.Capabilities = null,
     /// Default strategy for `paths`/`dir` discovery.
     strategy: Strategy = .immediate,
     target: std.Build.ResolvedTarget,
@@ -131,6 +151,11 @@ pub const explain = @import("src/rt/explain.zig");
 /// Environment probes behind `zsx doctor` (M3 WP 3.8): Zig version policy,
 /// optional ZLS/SDL3/editor checks, and a deterministic report renderer.
 pub const doctor = @import("src/rt/doctor.zig");
+
+/// Backend contract v1 (M4 WP 4.1, RFC-0002): capability flags plus
+/// `verifyBackend(B)`, a comptime check for missing primitives, wrong
+/// signatures and undeclared capabilities. No runtime dispatch.
+pub const backend = @import("src/rt/backend.zig");
 
 /// Typed HIR over lowered markup (M2 WP 2.1, first slice): structural nodes
 /// (`intrinsic`, `call`, `text`, `expr`, `fragment`, `if_`, `for_`, `switch_`),
@@ -263,6 +288,19 @@ fn resolvePaths(b: *std.Build, opts: Options) []const ResolvedView {
     return list.toOwnedSlice() catch @panic("OOM");
 }
 
+fn capsArg(b: *std.Build, caps: backend.Capabilities) []const u8 {
+    var out = std.array_list.Managed(u8).init(b.allocator);
+    var first = true;
+    inline for (@typeInfo(backend.Capabilities).@"struct".field_names) |name| {
+        if (@field(caps, name)) {
+            if (!first) out.append(',') catch @panic("OOM");
+            out.appendSlice(name) catch @panic("OOM");
+            first = false;
+        }
+    }
+    return out.toOwnedSlice() catch @panic("OOM");
+}
+
 fn addViewsFrom(b: *std.Build, opts: Options, gen_path: std.Build.LazyPath) []View {
     const gen_exe = b.addExecutable(.{
         .name = "zsx-gen",
@@ -291,6 +329,10 @@ fn addViewsFrom(b: *std.Build, opts: Options, gen_path: std.Build.LazyPath) []Vi
         run.addArg(b.fmt("{d}", .{idx}));
         run.addArg("--strategy");
         run.addArg(rv.strategy.name());
+        if (opts.caps) |caps| {
+            run.addArg("--caps");
+            run.addArg(capsArg(b, caps));
+        }
 
         const mod = b.createModule(.{
             .root_source_file = out_path,
