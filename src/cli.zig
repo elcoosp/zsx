@@ -106,7 +106,7 @@ pub const help_text =
     \\  build [zig-build-args...]          run `zig build` and map cache diagnostics to .zsx
     \\  doctor                             check Zig, ZLS, SDL3 and editor setup
     \\  doc [Component]                    list components or show one component's props/slots
-    \\  init [dir] [--template app|lib]    create a project from the local checkout
+    \\  init [dir] [--template app|lib|web] create a project from the local checkout
     \\         [--force]
     \\  explain ZSX0xxx                    print the docs page for a diagnostic code
     \\  lsp                                run the language server over stdio
@@ -260,9 +260,9 @@ fn runExplain(init: std.process.Init, rest: []const []const u8) !void {
     if (page.len == 0 or page[page.len - 1] != '\n') try stdout(io, "\n");
 }
 
-/// `zsx init`: create an app/lib project that depends on this checkout by
-/// relative path, so the first build is offline. Published-package templates
-/// and web/tui backends are deferred.
+/// `zsx init`: create an app/lib/web project that depends on this checkout by
+/// relative path, so the first build is offline. The tui template and
+/// published-package dependency are deferred.
 fn runInit(init: std.process.Init, rest: []const []const u8) !void {
     const a = init.arena.allocator();
     const io = init.io;
@@ -284,7 +284,7 @@ fn runInit(init: std.process.Init, rest: []const []const u8) !void {
             }
             i += 1;
             kind = init_mod.parseKind(rest[i]) orelse {
-                try stdout(io, "zsx init: unknown template (expected app or lib)\n");
+                try stdout(io, "zsx init: unknown template (expected app, lib or web)\n");
                 std.process.exit(2);
             };
         } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
