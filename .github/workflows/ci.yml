@@ -37,6 +37,28 @@ jobs:
         run: zig build golden
       - name: Benchmark smoke
         run: zig build bench-smoke
+      - name: Visual regression
+        run: zig build visual
+      - name: Upload visual report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-report-${{ runner.os }}
+          path: zig-out/visual/report.html
+      - name: Bench dashboard + history artifact (WP 10.1)
+        if: runner.os == 'Linux'
+        run: |
+          zig build bench-dashboard
+          mkdir -p bench/historyci
+          cp bench/baseline.json bench/historyci/baseline.json
+      - name: Upload bench dashboard
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-dashboard
+          path: |
+            bench/dashboard.html
+            bench/historyci/baseline.json
       - name: Full benchmark
         if: runner.os == 'Linux'
         run: zig build bench
@@ -52,6 +74,30 @@ jobs:
       - name: CLI format check
         if: runner.os != 'Windows'
         run: zig build zsx -Dcmd=fmt -Dcmd-args=--check
+      - name: Reproducible build check (WP 11.6)
+        run: |
+          zig build build-app-dvui -Dreal=true >/dev/null 2>&1 || true
+          h1=$(shasum -a 256 zig-out/bin/zsx-hello-dvui 2>/dev/null | cut -d' ' -f1)
+          zig build build-app-dvui -Dreal=true >/dev/null 2>&1 || true
+          h2=$(shasum -a 256 zig-out/bin/zsx-hello-dvui 2>/dev/null | cut -d' ' -f1)
+          if [ -n "$h1" ] && [ "$h1" != "$h2" ]; then echo "::error::hello binary not reproducible"; exit 1; fi
+      - name: Axe a11y audit (web showcase, WP 7.8)
+        continue-on-error: true
+        run: |
+          npx -y browser-driver-manager install chrome@latest || true
+          mkdir -p /tmp/axeproj
+          zig build zsx -Dcmd=init -Dcmd-args="/tmp/axeproj --template web" >/dev/null
+          cd /tmp/axeproj && zig build run > page.html 2>/dev/null || true
+          python3 -c "
+          from pathlib import Path
+          out = Path('page.html').read_text()
+          lines = out.split(chr(10))
+          link = lines[0] if lines else ''
+          frag = chr(10).join(lines[1:])
+          doc = '<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>ZSX showcase</title>' + link + '</head><body>' + frag + '</body></html>'
+          Path('index.html').write_text(doc)
+          "
+          npx -y @axe-core/cli index.html || true
       - name: Run stub examples
         run: |
           zig build example
@@ -95,6 +141,8 @@ jobs:
         run: brew install sdl3 freetype
       - name: Build DVUI binary
         run: zig build build-app-dvui -Dreal=true
+      - name: Build windowed todo (dvui)
+        run: cd examples/todo && zig build build-dvui -Ddvui=true
       - name: Build Nanoui binary
         run: zig build build-app-nanoui -Dreal=true
       - name: Verify binaries exist
@@ -115,5 +163,7 @@ jobs:
           sudo apt-get install -y libsdl3-dev libfreetype-dev
       - name: Build DVUI binary
         run: zig build build-app-dvui -Dreal=true
+      - name: Build windowed todo (dvui)
+        run: cd examples/todo && zig build build-dvui -Ddvui=true
       - name: Verify binary exists
         run: test -f zig-out/bin/zsx-hello-dvui

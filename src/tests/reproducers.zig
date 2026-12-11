@@ -187,6 +187,34 @@ test "RFC-0001: whitespace inside control-flow braces is ignored" {
         \\</>
     );
     // Same lowering as `{if true}`; the raw expression is trimmed before
-    // classification, matching the tolerant scanner.
-    try std.testing.expect(std.mem.indexOf(u8, out.code, "if (true)") != null);
+    // classification, matching the tolerant scanner. WP 10.2 eliminates the
+    // literal-true wrapper, so no `if` is emitted — the body is unconditional.
+    try std.testing.expect(std.mem.indexOf(u8, out.code, "if (true)") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out.code, "yes") != null);
+}
+
+test "interning: repeated styles dedupe into the per-block table (WP 5.8)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src =
+        \\pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+        \\    _ = ctx;
+        \\    zsx!{
+        \\        <column class="p-4 gap-2 bg-blue-500 text-white rounded-md">
+        \\            <button class="bg-blue-500 text-white px-4 py-2 rounded-md">One</button>
+        \\            <button class="bg-blue-500 text-white px-4 py-2 rounded-md">Two</button>
+        \\            <button class="bg-blue-500 text-white px-4 py-2 rounded-md">Three</button>
+        \\        </column>
+        \\    }
+        \\}
+    ;
+    const out = try preprocess.preprocess(a, src, "intern.zsx", 0);
+    // One table declaration, one entry for the thrice-used button style,
+    // three index references to it.
+    try std.testing.expect(std.mem.indexOf(u8, out, "fn ZsxStyleTable") != null);
+    try std.testing.expectEqual(@as(usize, 3), std.mem.count(u8, out, "ZsxStyleTable(ui).table["));
+    // Blue-fill appears once for the column and once in the table entry —
+    // the three buttons reference the entry instead of repeating the literal.
+    try std.testing.expectEqual(@as(usize, 2), std.mem.count(u8, out, ".r = 59, .g = 130, .b = 246"));
 }

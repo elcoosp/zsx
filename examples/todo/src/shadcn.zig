@@ -43,11 +43,21 @@ pub inline fn Badge(self: anytype, ui: anytype, c: anytype, props: anytype) void
     else
         .{ .r = 17, .g = 24, .b = 39 };
     ui.text(c, props.text, .{
-        .color_text = fg,
+        .color_text = .{ .r = fg.r, .g = fg.g, .b = fg.b, .a = fg.a },
         .font_size = 14,
         .padding = .{ .x = 8, .y = 4, .w = 8, .h = 4 },
         .id_extra = if (@hasField(@TypeOf(props), "id_extra")) props.id_extra else null,
     });
+}
+
+fn invokeOnClick(handler: anytype, self: anytype) void {
+    if (comptime @hasField(@TypeOf(handler), "invoke_fn")) {
+        handler.invoke_fn(handler.context);
+    } else if (comptime @typeInfo(@TypeOf(handler)) == .@"fn") {
+        handler(self);
+    } else if (comptime @hasDecl(@TypeOf(handler), "call")) {
+        handler.call();
+    }
 }
 
 pub inline fn Button(self: anytype, ui: anytype, c: anytype, props: anytype) void {
@@ -61,26 +71,26 @@ pub inline fn Button(self: anytype, ui: anytype, c: anytype, props: anytype) voi
     else
         .{ .r = 0, .g = 0, .b = 0, .a = 0 };
     const clicked = ui.button(c, props.text, .{
-        .color_fill = .{ .color = fill },
-        .color_text = .{ .color = .{ .r = 255, .g = 255, .b = 255 } },
+        .color_fill = .{ .r = fill.r, .g = fill.g, .b = fill.b, .a = fill.a },
+        .color_text = .{ .r = 255, .g = 255, .b = 255 },
         .padding = .{ .x = 16, .y = 8, .w = 16, .h = 8 },
         .radius = 8,
         .id_extra = if (@hasField(@TypeOf(props), "id_extra")) props.id_extra else null,
     });
     if (clicked) {
         if (@hasField(@TypeOf(props), "on_click")) {
-            props.on_click(self);
+            invokeOnClick(props.on_click, self);
         }
     }
 }
 
 pub inline fn Input(self: anytype, ui: anytype, c: anytype, props: anytype) void {
     _ = self;
-    var opts = struct { placeholder: ?[]const u8 = null, id_extra: ?usize = null }{};
-    if (@hasField(@TypeOf(props), "placeholder")) opts.placeholder = props.placeholder;
-    if (@hasField(@TypeOf(props), "id_extra")) opts.id_extra = props.id_extra;
     const buf: []u8 = props.buffer;
-    ui.textEntry(c, buf, opts);
+    ui.textEntry(c, buf, .{
+        .placeholder = if (@hasField(@TypeOf(props), "placeholder")) props.placeholder else null,
+        .id_extra = if (@hasField(@TypeOf(props), "id_extra")) props.id_extra else null,
+    });
 }
 
 pub inline fn Divider(self: anytype, ui: anytype, c: anytype, props: anytype) void {

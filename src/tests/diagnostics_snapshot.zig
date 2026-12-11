@@ -43,6 +43,10 @@ const cases = [_]Case{
     // parser runs, so only `const x = ;` is reported (WP 1.4).
     .{ .name = "zig-syntax", .src = "pub fn view(a: usize) void {\n    const x = ;\n    zsx!{ <label>x</label> }\n}\n", .code = .zig_syntax, .options = .{ .check_zig_syntax = true } },
     .{ .name = "invalid-prop-value", .src = "zsx!{\n<Button variant=\"primry\">Save</Button>\n}", .code = .invalid_prop_value },
+    .{ .name = "unknown-class-suggestion", .src = "zsx!{\n<column class=\"bg-blu-500\">\n<label>x</label>\n</column>\n}", .code = .unknown_class },
+    .{ .name = "a11y-missing-name", .src = "zsx!{\n<column>\n<Input buffer={&ctx.buf} placeholder=\"Name\" />\n</column>\n}", .code = .a11y_missing_name },
+    .{ .name = "a11y-focus-trap", .src = "zsx!{\n<column>\n<button tabindex=\"3\">Jump</button>\n</column>\n}", .code = .a11y_focus_trap },
+    .{ .name = "a11y-low-contrast", .src = "zsx!{\n<column>\n<button class=\"bg-yellow-500 text-white\">Go</button>\n</column>\n}", .code = .a11y_low_contrast },
 };
 
 const contexts = [_]usize{ 0, 1, 2, 3 };

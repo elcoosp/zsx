@@ -49,6 +49,27 @@ pub const conformance = @import("src/rt/conformance.zig");
 /// Testing-Library-style harness over the headless backend (M4).
 pub const testing = @import("src/lib/test_harness.zig");
 
+/// A11y tree in the IR + lints (`zsx check` emits ZSX0025–ZSX0027) (M4).
+pub const a11y = @import("src/rt/a11y.zig");
+
+/// Visual-regression pipeline: corpus, perceptual diff, baselines, reports (M4).
+pub const visual = @import("src/lib/visual.zig");
+
+/// TUI backend: ANSI cell renderer over the headless scene (M6).
+pub const tui = @import("src/lib/tui.zig");
+
+/// signals (M7/M8/M10).
+pub const signals = @import("src/lib/signals.zig");
+
+/// Typed route matching for web apps (M7).
+pub const router = @import("src/lib/router.zig");
+
+/// Virtualized-list windowing helpers (M10).
+pub const virtual = @import("src/lib/virtual.zig");
+
+pub const retained = @import("src/lib/retained.zig");
+pub const animation = @import("src/lib/animation.zig");
+pub const i18n = @import("src/lib/i18n.zig");
 pub const NamedImport = struct { name: []const u8, module: *std.Build.Module };
 
 /// Lowering strategy (master-plan §3.4). Only `immediate` is implemented in
@@ -56,8 +77,8 @@ pub const NamedImport = struct { name: []const u8, module: *std.Build.Module };
 /// `retained` can land without a breaking API change (WP 2.10).
 pub const Strategy = enum {
     immediate,
+    retained,
     // static_html,
-    // retained,
 
     pub fn name(self: Strategy) []const u8 {
         return @tagName(self);
@@ -198,7 +219,7 @@ pub fn checkSource(a: std.mem.Allocator, source: []const u8, src_name: []const u
 }
 
 pub fn addViewsLocal(b: *std.Build, opts: Options) []View {
-    return addViewsFrom(b, opts, b.path("src/gen.zig"));
+    return addViewsFrom(b, opts, b.path("src/gen.zig"), b.path("src/lib/shadcn.zig"));
 }
 
 pub fn addViews(b: *std.Build, opts: Options) []View {
@@ -206,7 +227,7 @@ pub fn addViews(b: *std.Build, opts: Options) []View {
         .target = b.graph.host,
         .optimize = .ReleaseFast,
     });
-    return addViewsFrom(b, opts, zsx_dep.path("src/gen.zig"));
+    return addViewsFrom(b, opts, zsx_dep.path("src/gen.zig"), zsx_dep.path("src/lib/shadcn.zig"));
 }
 
 /// Scan `dir` for `*.zsx` files, excluding names in `exclude`, sorted by path
@@ -301,14 +322,22 @@ fn capsArg(b: *std.Build, caps: backend.Capabilities) []const u8 {
     return out.toOwnedSlice() catch @panic("OOM");
 }
 
-fn addViewsFrom(b: *std.Build, opts: Options, gen_path: std.Build.LazyPath) []View {
+fn addViewsFrom(b: *std.Build, opts: Options, gen_path: std.Build.LazyPath, shadcn_path: std.Build.LazyPath) []View {
+    const gen_mod = b.createModule(.{
+        .root_source_file = gen_path,
+        .target = b.graph.host,
+        .optimize = .ReleaseFast,
+    });
+    // The rt style shim (WP 5.3) reaches the unified resolver through the
+    // `shadcn` named module.
+    gen_mod.addImport("shadcn", b.createModule(.{
+        .root_source_file = shadcn_path,
+        .target = b.graph.host,
+        .optimize = .ReleaseFast,
+    }));
     const gen_exe = b.addExecutable(.{
         .name = "zsx-gen",
-        .root_module = b.createModule(.{
-            .root_source_file = gen_path,
-            .target = b.graph.host,
-            .optimize = .ReleaseFast,
-        }),
+        .root_module = gen_mod,
     });
 
     const paths = resolvePaths(b, opts);

@@ -274,3 +274,37 @@ test "typed props: defaults keep generated literals valid" {
     const tabs: sh.TabsProps = .{ .selected = &selected };
     try std.testing.expect(!tabs.content.isSet());
 }
+
+test "shadcn WP 8.2: Spacer/Kbd/Code/AspectRatio/Stack render" {
+    const dvui_adapter = @import("../adapters/dvui.zig");
+    const A = dvui_adapter.Adapter(dvui_adapter.StubDvui);
+    var c: dvui_adapter.StubDvui.Context = .{};
+    const shadcn = @import("shadcn");
+    const ctx = struct {};
+    dvui_adapter.StubDvui.resetCounters();
+    shadcn.Kbd(ctx, A, &c, .{ .text = "Ctrl+S" });
+    shadcn.Code(ctx, A, &c, .{ .text = "zsx!{}" });
+    shadcn.Spacer(ctx, A, &c, .{});
+    shadcn.AspectRatio(ctx, A, &c, .{});
+    shadcn.Stack(ctx, A, &c, .{});
+    try std.testing.expectEqual(@as(usize, 2), dvui_adapter.StubDvui.labelsRendered());
+}
+
+test "shadcn WP 8.3-8.6: Select/Dialog/Table/VirtualList/Markdown render" {
+    const dvui_adapter = @import("../adapters/dvui.zig");
+    const A = dvui_adapter.Adapter(dvui_adapter.StubDvui);
+    var c: dvui_adapter.StubDvui.Context = .{};
+    const shadcn = @import("shadcn");
+    const ctx = struct {};
+    dvui_adapter.StubDvui.resetCounters();
+    var sel: usize = 0;
+    shadcn.Select(ctx, A, &c, .{ .options = &.{ "A", "B" }, .selected = &sel });
+    shadcn.Dialog(ctx, A, &c, .{ .title = "T" });
+    shadcn.Table(ctx, A, &c, .{ .headers = &.{"H"}, .rows = &.{&.{"cell"}} });
+    var scroll: f32 = 0;
+    shadcn.VirtualList(ctx, A, &c, .{ .count = 1000, .scroll = &scroll });
+    shadcn.Markdown(ctx, A, &c, .{ .text = "# Title\n- item\nplain" });
+    // Labels: Dialog title(1) + Table(2) + VirtualList visible rows(12) + Markdown(3) = 18.
+    try std.testing.expectEqual(@as(usize, 18), dvui_adapter.StubDvui.labelsRendered());
+    try std.testing.expectEqual(@as(usize, 1), dvui_adapter.StubDvui.buttonsRendered());
+}

@@ -434,3 +434,116 @@ fn defaultMeasure(text: []const u8, max_width: f32) SizeF {
     }
     return .{ .width = natural, .height = line_h };
 }
+
+/// Memoizing measure wrapper (WP 10.5): caches by (text, max_width) so
+/// repeated identical strings in a frame (and across frames, while the
+/// memo lives) never re-measure. Caller-owned; no globals.
+pub const MemoMeasure = struct {
+    inner: MeasureFn,
+    ctx: ?*anyopaque,
+    a: std.mem.Allocator,
+    cache: std.StringHashMapUnmanaged(SizeF),
+    hits: usize = 0,
+    misses: usize = 0,
+
+    pub fn init(a: std.mem.Allocator, inner: MeasureFn, ctx: ?*anyopaque) MemoMeasure {
+        return .{ .inner = inner, .ctx = ctx, .a = a, .cache = .empty };
+    }
+
+    pub fn deinit(self: *MemoMeasure) void {
+        var it = self.cache.iterator();
+        while (it.next()) |kv| self.a.free(kv.key_ptr.*);
+        self.cache.deinit(self.a);
+    }
+
+    fn measureFn(ctx: ?*anyopaque, text: []const u8, max_width: f32) SizeF {
+        const self: *MemoMeasure = @ptrCast(@alignCast(ctx.?));
+        // Key includes max_width via a side table on the text hash: use the
+        // text alone when max_width is infinite (the common case), else the
+        // raw bytes with a width suffix to stay exact.
+        var key_buf: [1024]u8 = undefined;
+        const key = if (std.math.isInf(max_width)) text else blk: {
+            const b = std.fmt.bufPrint(&key_buf, "{s}\x00{d}", .{ text, max_width }) catch text;
+            break :blk b;
+        };
+        if (self.cache.get(key)) |hit| {
+            self.hits += 1;
+            return hit;
+        }
+        self.misses += 1;
+        const size = self.inner(self.ctx, text, max_width);
+        self.cache.put(self.a, self.a.dupe(u8, key) catch return size, size) catch {};
+        return size;
+    }
+
+    pub fn measureFnPtr(self: *const MemoMeasure) MeasureFn {
+        _ = self;
+        return measureFn;
+    }
+
+    pub fn ctxPtr(self: *MemoMeasure) ?*anyopaque {
+        return @ptrCast(self);
+    }
+};
+
+/// Whole-layout cache (WP 10.3): keyed by a hash of every node style, text
+/// and child index plus the viewport. Caller-owned; entries own their box
+/// slices. A hit returns the previous boxes verbatim (dirty-checking is the
+/// caller's hash — see `hashNodes`).
+pub const LayoutCache = struct {
+    const Entry = struct { hash: u64, boxes: []Box };
+    entries: std.array_list.Managed(Entry),
+    hits: usize = 0,
+    misses: usize = 0,
+
+    pub fn init(a: std.mem.Allocator) LayoutCache {
+        return .{ .entries = std.array_list.Managed(Entry).init(a) };
+    }
+
+    pub fn deinit(self: *LayoutCache, a: std.mem.Allocator) void {
+        for (self.entries.items) |e| a.free(e.boxes);
+        self.entries.deinit();
+    }
+
+    pub fn hashNodes(nodes: []const Node, vp: Viewport) u64 {
+        var h = std.hash.Wyhash.init(0);
+        const mix = struct {
+            fn f(hh: *std.hash.Wyhash, v: u64) void {
+                var b: [8]u8 = undefined;
+                std.mem.writeInt(u64, &b, v, .little);
+                hh.update(&b);
+            }
+        }.f;
+        mix(&h, @bitCast(@as(u64, @intFromFloat(vp.width * 1000))));
+        mix(&h, @bitCast(@as(u64, @intFromFloat(vp.height * 1000))));
+        for (nodes) |n| {
+            const st = n.style;
+            mix(&h, @backingInt(st.direction));
+            mix(&h, @bitCast(@as(u64, @intFromFloat(st.gap * 1000))));
+            mix(&h, @bitCast(@as(u64, @intFromFloat(st.min_width * 1000))));
+            mix(&h, @bitCast(@as(u64, @intFromFloat(st.min_height * 1000))));
+            mix(&h, @bitCast(@as(u64, @intFromFloat(st.flex_grow * 1000))));
+            if (n.text) |t| h.update(t);
+            for (n.children) |c| mix(&h, c + 1);
+        }
+        return h.final();
+    }
+
+    /// Look up cached boxes for `hash`; copies into `out` on hit.
+    pub fn get(self: *LayoutCache, hash: u64, out: []Box) bool {
+        for (self.entries.items) |e| {
+            if (e.hash == hash and e.boxes.len == out.len) {
+                self.hits += 1;
+                @memcpy(out, e.boxes);
+                return true;
+            }
+        }
+        self.misses += 1;
+        return false;
+    }
+
+    pub fn put(self: *LayoutCache, a: std.mem.Allocator, hash: u64, boxes: []const Box) !void {
+        const owned = try a.dupe(Box, boxes);
+        try self.entries.append(.{ .hash = hash, .boxes = owned });
+    }
+};

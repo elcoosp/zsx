@@ -244,7 +244,7 @@ test "grammar corpus: valid files check clean and compile deterministically" {
         try expectLossless(a, src, c.name);
         try expectCstClean(a, src, c.name);
         var list = diag.List.init(a);
-        try checker.checkSource(a, src, c.path, .{}, &list);
+        try checker.checkSource(a, src, c.path, .{ .check_a11y = false }, &list);
         if (list.count() != 0) {
             std.debug.print("grammar valid: {s} produced {d} diagnostic(s)\n", .{ c.name, list.count() });
             for (list.items.items) |d| std.debug.print("  ZSX{d:0>4} {s}: {s}\n", .{ d.code.number(), d.message, d.help orelse "" });

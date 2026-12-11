@@ -609,7 +609,7 @@ Each item ships with a codemod (`zsx migrate`) except where noted.
 | ADR-3 | Line-preserving emission vs sourcemap-only | M1 (S2) |
 | RFC-0001 | v1 grammar | M1 |
 | RFC-0002 | Backend contract v1 + capabilities (`docs/rfc/0002-backend-contract.md`) | M4 |
-| RFC-0003 | Style language | M5 |
+| RFC-0003 | Style language (`docs/rfc/0003-style-language.md`) | M5 |
 | RFC-0004 | Signals/state model | M7 |
 | ADR-4 | Hot-reload architecture | M9 (spike) |
 | ADR-5 | Text shaping/IME strategy per backend | M6/M8 |

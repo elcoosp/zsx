@@ -338,6 +338,7 @@ const InputCtx = struct {
     pub const Heading = @import("shadcn").Heading;
     pub const Caption = @import("shadcn").Caption;
     pub const Input = @import("shadcn").Input;
+    pub const Label = @import("shadcn").Label;
 
     name: [64]u8 = @splat(0),
     email: [128]u8 = @splat(0),
@@ -565,4 +566,43 @@ test "change_event: no interaction means no handler" {
     var ctx = ChangeEventCtx{};
     demo.view(A, &c, &ctx);
     try std.testing.expectEqual(@as(usize, 0), ctx.bumps);
+}
+
+const UtilitiesCtx = struct {
+    busy: bool = false,
+    danger: bool = false,
+};
+
+test "utilities_demo: zsx.cls conditional classes apply at runtime (WP 5.7)" {
+    const html_adapter = @import("../adapters/html.zig");
+    const demo = @import("utilities_demo");
+    const A = html_adapter.Adapter(html_adapter.TestWriter);
+
+    var c: html_adapter.TestWriter = .{};
+    var ctx = UtilitiesCtx{ .busy = true, .danger = false };
+    demo.view(A, &c, &ctx);
+    const out = c.output();
+    // .when(ctx.busy, "opacity-50") applied; .either picked the blue branch.
+    try std.testing.expect(std.mem.indexOf(u8, out, "opacity:0.5;") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "background:rgb(59,130,246);") != null);
+
+    var c2: html_adapter.TestWriter = .{};
+    var ctx2 = UtilitiesCtx{ .busy = false, .danger = true };
+    demo.view(A, &c2, &ctx2);
+    const out2 = c2.output();
+    try std.testing.expect(std.mem.indexOf(u8, out2, "opacity:0.5;") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out2, "background:rgb(239,68,68);") != null);
+}
+
+test "utilities_demo: zsx.cls resolves through headless too" {
+    const headless = @import("../lib/headless.zig");
+    const demo = @import("utilities_demo");
+    var scene = try headless.Scene.init(std.testing.allocator);
+    defer scene.deinit();
+    var ctx = UtilitiesCtx{ .busy = true, .danger = true };
+    demo.view(headless.Adapter(headless.Scene), &scene, &ctx);
+    try std.testing.expect(!scene.failed);
+    var rendered = try headless.render(std.testing.allocator, &scene, .{ .width = 320, .height = 240 });
+    defer rendered.deinit();
+    try std.testing.expect(rendered.a11y.len > 3);
 }

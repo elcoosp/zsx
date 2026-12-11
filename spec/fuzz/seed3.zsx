@@ -1,0 +1,8 @@
+pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    zsx!{
+        <row class="gap-2 bg-[#3b82f6] hover:opacity-75 dark:bg-primary">
+            <button class={zsx.cls(.{ "p-2", .when(ctx.busy, "opacity-50") })}>Save</button>
+            <Input buffer={&ctx.name} placeholder="Name" />
+        </row>
+    }
+}

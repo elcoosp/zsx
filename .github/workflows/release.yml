@@ -1,0 +1,36 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Build artifacts
+        run: |
+          zig build build-app-dvui -Dreal=true
+          zig build example-wasm
+          mkdir -p dist
+          cp zig-out/bin/zsx-hello-dvui dist/
+          cp zig-out/bin/zsx-wasm-hello.wasm dist/
+          cd dist && shasum -a 256 * > checksums.txt
+      - name: Sign checksums (if signing key configured)
+        if: env.ZSX_SIGNING_KEY != ''
+        env:
+          ZSX_SIGNING_KEY: ${{ secrets.ZSX_SIGNING_KEY }}
+        run: |
+          printf '%s' "$ZSX_SIGNING_KEY" > /tmp/zsx-signing-key
+          chmod 600 /tmp/zsx-signing-key
+          ssh-keygen -Y sign -f /tmp/zsx-signing-key -n zsx-release dist/checksums.txt
+          mv dist/checksums.txt.sig dist/checksums.txt.sigstore 2>/dev/null || true
+          ls dist/
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.ref_name }}" dist/* --title "${{ github.ref_name }}" --generate-notes

@@ -23,3 +23,6 @@ Every emitted `ZSX0xxx` diagnostic has a page here. Run `zsx explain ZSX0001` to
 - [ZSX0022 — text in layout container](ZSX0022.md)
 - [ZSX0023 — Zig syntax error](ZSX0023.md)
 - [ZSX0024 — invalid prop value](ZSX0024.md)
+- [ZSX0025 — a11y missing name](ZSX0025.md)
+- [ZSX0026 — a11y focus trap](ZSX0026.md)
+- [ZSX0027 — a11y low contrast](ZSX0027.md)

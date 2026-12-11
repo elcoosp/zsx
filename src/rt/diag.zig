@@ -74,6 +74,15 @@ pub const Code = enum(u16) {
     /// A closed enum-style prop (`variant`, `color`) has a value outside its
     /// allowed set (WP 2.5).
     invalid_prop_value = 24,
+    /// A focusable button/input has no statically resolvable accessible name
+    /// (WP 4.8). Warning: dynamic names are not flagged.
+    a11y_missing_name = 25,
+    /// A focusable element nested inside another focusable element, or with
+    /// a positive `tabindex` (WP 4.8). Warning.
+    a11y_focus_trap = 26,
+    /// Statically resolvable text/background color pair below the WCAG
+    /// contrast threshold (WP 4.8). Warning.
+    a11y_low_contrast = 27,
 
     /// `ZSX0xxx` string form, zero-padded to four digits.
     pub fn number(self: Code) u16 {
@@ -104,6 +113,9 @@ pub const Code = enum(u16) {
             .text_in_layout_container => "text-in-layout-container",
             .zig_syntax => "zig-syntax",
             .invalid_prop_value => "invalid-prop-value",
+            .a11y_missing_name => "a11y-missing-name",
+            .a11y_focus_trap => "a11y-focus-trap",
+            .a11y_low_contrast => "a11y-low-contrast",
         };
     }
 };
@@ -201,6 +213,11 @@ pub const List = struct {
     /// Append an error with a `help:` line (e.g. did-you-mean suggestions).
     pub fn errHelp(self: *List, idx: LineIndex, file: []const u8, offset: usize, len: usize, code: Code, comptime fmt: []const u8, args: anytype, help: []const u8) !void {
         try self.appendAt(.err, idx, file, offset, len, code, fmt, args, help);
+    }
+
+    /// Append a warning at a source position, with a `help:` line.
+    pub fn warnHelp(self: *List, idx: LineIndex, file: []const u8, offset: usize, len: usize, code: Code, comptime fmt: []const u8, args: anytype, help: []const u8) !void {
+        try self.appendAt(.warning, idx, file, offset, len, code, fmt, args, help);
     }
 
     fn appendAt(self: *List, severity: Severity, idx: LineIndex, file: []const u8, offset: usize, len: usize, code: Code, comptime fmt: []const u8, args: anytype, help: ?[]const u8) !void {

@@ -478,8 +478,15 @@ fn positionFrom(pos: std.json.ObjectMap) ?Position {
 fn wordAt(text: []const u8, off: usize) []const u8 {
     var s = @min(off, text.len);
     var e = s;
-    while (s > 0 and (std.ascii.isAlphanumeric(text[s - 1]) or text[s - 1] == '.' or text[s - 1] == '_' or text[s - 1] == ':' or text[s - 1] == '-')) s -= 1;
-    while (e < text.len and (std.ascii.isAlphanumeric(text[e]) or text[e] == '.' or text[e] == '_' or text[e] == ':' or text[e] == '-')) e += 1;
+    // Class tokens may also contain '/', '[', ']', '#' and '%' (fractions
+    // and arbitrary values, WP 5.4), so words span those too.
+    const is_word = struct {
+        fn f(ch: u8) bool {
+            return std.ascii.isAlphanumeric(ch) or ch == '.' or ch == '_' or ch == ':' or ch == '-' or ch == '/' or ch == '[' or ch == ']' or ch == '#' or ch == '%';
+        }
+    }.f;
+    while (s > 0 and is_word(text[s - 1])) s -= 1;
+    while (e < text.len and is_word(text[e])) e += 1;
     return text[s..e];
 }
 
@@ -541,7 +548,7 @@ fn hoverText(a: std.mem.Allocator, text: []const u8, params: ?std.json.Value) !?
     const off = offsetAt(a, text, params) orelse return null;
     const word = wordAt(text, off);
     if (word.len == 0) return null;
-    if (parseClassHover(a, word)) |markdown| return markdown;
+    if (parseClassHover(a, word, insideClassValue(text, off))) |markdown| return markdown;
     if (registry.find(word)) |c| {
         var buf = std.Io.Writer.Allocating.init(a);
         try buf.writer.print("**{s}** component\n\n", .{c.name});
@@ -566,8 +573,15 @@ fn hoverText(a: std.mem.Allocator, text: []const u8, params: ?std.json.Value) !?
     return null;
 }
 
-fn parseClassHover(a: std.mem.Allocator, word: []const u8) ?[]const u8 {
-    if (!style.isKnownClass(word)) return null;
+fn parseClassHover(a: std.mem.Allocator, word: []const u8, in_class: bool) ?[]const u8 {
+    if (!style.isKnownClass(word)) {
+        if (!in_class) return null;
+        const sug = style.suggestClass(a, word) catch null;
+        if (sug) |sg| {
+            return std.fmt.allocPrint(a, "**class** `{s}` is unknown\n\ndid you mean `{s}`?{s}", .{ word, sg.text, if (sg.variant_hint) " (this utility exists with a variant)" else "" }) catch null;
+        }
+        return null;
+    }
     const s = style.parseClasses(word) catch return null;
     var buf = std.Io.Writer.Allocating.init(a);
     buf.writer.print("**class** `{s}`\n\n", .{word}) catch return null;

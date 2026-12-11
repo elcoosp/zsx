@@ -49,6 +49,22 @@ pub fn clickButtonByLabel(label: []const u8) void {
 }
 
 pub const Adapter = struct {
+    /// Contract options type for the interning table (WP 5.8); the stub
+    /// accepts any opts at call sites, this struct just needs the fields
+    /// generated code can emit.
+    pub const UiOptions = struct {
+        id_extra: ?usize = null,
+        color_fill: ?struct { r: u8 = 0, g: u8 = 0, b: u8 = 0, a: u8 = 255 } = null,
+        color_text: ?struct { r: u8 = 0, g: u8 = 0, b: u8 = 0, a: u8 = 255 } = null,
+        padding: ?struct { x: f32 = 0, y: f32 = 0, w: f32 = 0, h: f32 = 0 } = null,
+        gap: ?f32 = null,
+        radius: ?f32 = null,
+        font_size: ?f32 = null,
+        font_weight: ?u32 = null,
+        expand: ?enum { none, horizontal, vertical, both } = null,
+        placeholder: ?[]const u8 = null,
+    };
+
     pub const Box = struct {
         inner: *BoxWidget,
         pub fn end(self: Box) void {

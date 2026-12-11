@@ -3,7 +3,11 @@ pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
         var b_0 = ui.column(c, .{ .id_extra = @as(usize, @truncate(@as(u64, 8885084630619931548))), .padding = .{ .x = 8, .y = 8, .w = 8, .h = 8 }, .gap = 8 });
         defer b_0.end();
         {
-            var b_1 = ui.row(c, .{ .id_extra = @as(usize, @truncate(@as(u64, 4170159617344590966))), .gap = 8 });
+            var b_1 = ui.row(c, blk: {
+                var o = ZsxStyleTable(ui).table[0];
+                o.id_extra = @as(usize, @truncate(@as(u64, 4170159617344590966)));
+                break :blk o;
+            });
             defer b_1.end();
             ui.text(c, "Dashboard", .{ .id_extra = @as(usize, @truncate(@as(u64, 5306043648752190816))), .font_size = 18, .font_weight = 700 });
             ctx.Badge(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 6065087533669266993))), .color = ctx.user_role, .text = ctx.user_role });
@@ -12,13 +16,25 @@ pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
         if (ctx.error_message.len > 0) {
             ctx.Badge(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 9479274599634373541))), .color = "red", .text = ctx.error_message });
         }
-        ui.text(c, "Items", .{ .id_extra = @as(usize, @truncate(@as(u64, 9944644430735049566))), .color_text = .{ .r = 107, .g = 114, .b = 128, .a = 255 } });
+        ui.text(c, "Items", blk: {
+            var o = ZsxStyleTable(ui).table[1];
+            o.id_extra = @as(usize, @truncate(@as(u64, 9944644430735049566)));
+            break :blk o;
+        });
         if (ctx.items.len == 0) {
-            ui.text(c, "No items", .{ .id_extra = @as(usize, @truncate(@as(u64, 9021819366326791126))), .color_text = .{ .r = 107, .g = 114, .b = 128, .a = 255 } });
+            ui.text(c, "No items", blk: {
+                var o = ZsxStyleTable(ui).table[1];
+                o.id_extra = @as(usize, @truncate(@as(u64, 9021819366326791126)));
+                break :blk o;
+            });
         } else {
             for (ctx.items, 0..) |item, idx_0| {
                 {
-                    var b_7 = ui.row(c, .{ .id_extra = @as(usize, @truncate(@as(u64, 13024381229582368177) +% @as(u64, idx_0) *% 1000003)), .gap = 8 });
+                    var b_7 = ui.row(c, blk: {
+                        var o = ZsxStyleTable(ui).table[0];
+                        o.id_extra = @as(usize, @truncate(@as(u64, 13024381229582368177) +% @as(u64, idx_0) *% 1000003));
+                        break :blk o;
+                    });
                     defer b_7.end();
                     ui.text(c, item.name, .{ .id_extra = @as(usize, @truncate(@as(u64, 18435210181758285161) +% @as(u64, idx_0) *% 1000003)) });
                     if (item.urgent) {
@@ -32,7 +48,11 @@ pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
             }
         }
         {
-            var b_12 = ui.row(c, .{ .id_extra = @as(usize, @truncate(@as(u64, 5392426816264900514))), .gap = 8 });
+            var b_12 = ui.row(c, blk: {
+                var o = ZsxStyleTable(ui).table[0];
+                o.id_extra = @as(usize, @truncate(@as(u64, 5392426816264900514)));
+                break :blk o;
+            });
             defer b_12.end();
             const zsx_handler_state_13_1 = ZsxHandlerFactory_13_1(@TypeOf(ctx)){ .ctx = ctx };
             ctx.Button(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 13187326597539286279))), .variant = "primary", .on_click = .{ .context = @as(?*const anyopaque, @ptrCast(&zsx_handler_state_13_1)), .invoke_fn = @TypeOf(zsx_handler_state_13_1).invoke }, .text = "Refresh" });
@@ -50,6 +70,15 @@ fn ZsxHandlerFactory_13_1(comptime Ctx: type) type {
             const ctx = self.ctx;
             ctx.refresh();
         }
+    };
+}
+
+fn ZsxStyleTable(comptime U: type) type {
+    return struct {
+        pub const table = [_]U.UiOptions{
+            .{ .gap = 8 },
+            .{ .color_text = .{ .r = 107, .g = 114, .b = 128, .a = 255 } },
+        };
     };
 }
 

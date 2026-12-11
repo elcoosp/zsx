@@ -164,7 +164,7 @@ See [`examples/consumer/`](examples/consumer/) for a working end-to-end project.
 
 - **Styling resolved at build time.** A Tailwind-named class subset (`bg-blue-500`, `p-4`, `gap-2`, `font-bold`, `rounded-lg`, ...) maps to concrete colors, spacing, and font values during code generation. An unrecognized class is a build error (`error.ZsxUnknownClass`), not a silently unstyled widget.
 
-- **20 shadcn-inspired components.** `src/lib/shadcn.zig` defines `Button`, `Input`, `Textarea`, `Checkbox`, `Card`, `Section`, `Badge`, `Heading`, `Caption`, `Link`, `Label`, `Alert`, `Breadcrumb`, `Tabs`, `Pagination`, `Progress`, `Divider`, `Slider`, `Switch`, and `Skeleton` as pure compositions of adapter primitives.
+- **39 shadcn-inspired components.** `src/lib/shadcn.zig` defines `Button`, `Input`, `Textarea`, `Checkbox`, `Card`, `Section`, `Badge`, `Heading`, `Caption`, `Link`, `Label`, `Alert`, `Breadcrumb`, `Tabs`, `Pagination`, `Progress`, `Divider`, `Slider`, `Switch`, and `Skeleton` as pure compositions of adapter primitives.
 
 - **Named slots.** `<Card><Slot name="header">...</Slot><Slot name="body">...</Slot></Card>` compiles to an `.header` / `.body` callable in the props struct. Bodies that read surrounding loop locals are emitted as capture structs, so `<label>{item}</label>` inside a `{for}` works; bodies without captures stay plain functions. `Card` and `Section` invoke whichever slots are present through `invokeSlot`.
 
@@ -515,7 +515,7 @@ zig build snapshot                    # generate playground screenshot (macOS)
 | `src/rt/fmt.zig` | native formatter behind `zsx fmt` |
 | `src/gen.zig` | `zsx-gen` CLI entry point |
 | `zsx.zig` | `addViews` / `addViewsLocal` + tooling API (`checker`, `fmt`) |
-| `src/lib/shadcn.zig` | 20 components |
+| `src/lib/shadcn.zig` | 39 components |
 | `src/lib/style.zig` | strict class parser (`!Style`) |
 | `src/adapters/dvui.zig` | DVUI on SDL3 |
 | `src/adapters/nanoui.zig` | Nanoui on Metal |
@@ -526,6 +526,10 @@ zig build snapshot                    # generate playground screenshot (macOS)
 | `src/lib/raster.zig` | deterministic RGBA software rasterizer + PNG encoder |
 | `src/lib/headless.zig` | retained scene, draw list, a11y tree, optional PNG |
 | `src/rt/conformance.zig` | 320-case backend conformance corpus + report |
+| `src/lib/test_harness.zig` | Testing-Library-style harness over headless (`zsx.testing`) |
+| `src/rt/a11y.zig` | a11y tree from HIR + ZSX0025–ZSX0027 lints |
+| `src/lib/visual.zig` | visual-regression corpus, perceptual diff + HTML report |
+| `spec/visual/` | committed visual-baseline PNGs |
 | `spec/conformance/` | committed per-backend conformance report |
 | `src/views/*.zsx` | demo views |
 | `examples/consumer/` | fetchable-path example |
@@ -550,11 +554,12 @@ zig build snapshot                    # generate playground screenshot (macOS)
 >
 > **Not yet:** `examples/todo/` on a real DVUI window (currently stub-only); tree-sitter grammar for `.zsx` syntax highlighting; routing between screens (deliberately out of scope — use `{switch}` on a `ctx.screen` enum).
 >
-> Known limitations, all listed in [docs/components.md](docs/components.md): class strings must be build-time constants, `m-*` margin classes are rejected, DVUI headings fall back to the theme font weight, and Nanoui ignores `id_extra` on checkboxes.
+> Known limitations, all listed in [docs/components.md](docs/components.md): class attributes must be literals or `zsx.cls` compositions (no free-form runtime strings), and Nanoui ignores `id_extra` on checkboxes.
 
 ## Learn more
 
 - [docs/components.md](docs/components.md) — API reference for all 20 components, with examples and per-backend notes.
+- [docs/testing.md](docs/testing.md) — Testing-Library-style headless test harness (`zsx.testing`) cookbook.
 - [TEMPLATE.md](TEMPLATE.md) — fetchable-vs-fork decision tree.
 - [ROADMAP.md](ROADMAP.md) — shipped items, rejected designs, remaining work.
 - [CHANGELOG.md](CHANGELOG.md) — what shipped in each release.

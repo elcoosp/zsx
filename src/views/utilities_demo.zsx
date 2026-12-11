@@ -1,0 +1,23 @@
+pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    zsx!{
+        <column padding={16} class="gap-4 bg-slate-100 dark:bg-slate-900">
+            <row class="gap-2 items-center justify-between">
+                <button class="bg-primary text-white px-4 py-2 rounded-card hover:bg-blue-600">Primary</button>
+                <button class="bg-emerald-600 text-white px-4 py-2 rounded-xl border-2 border-red-500 shadow-md">Accent</button>
+            </row>
+            <column class="mx-2 mt-1 p-5 bg-white rounded-lg shadow-sm opacity-90 overflow-hidden">
+                <label class="text-2xl font-medium text-slate-900">Utilities demo</label>
+                <label class="text-base text-gray-500">Margin, size, flex, grid, border, shadow, opacity and arbitrary values.</label>
+            </column>
+            <button class={zsx.cls(.{ "bg-primary text-white px-4 py-2 rounded-card", .when(ctx.busy, "opacity-50"), .either(ctx.danger, "bg-red-500", "bg-blue-500") })}>Dynamic</button>
+            <row class="gap-2">
+                <button class="w-full max-w-96 h-16 bg-[#3b82f6] text-white rounded-full">Wide</button>
+                <button class="w-1/2 bg-yellow-500 text-black rounded-sm aspect-video">Half</button>
+            </row>
+            <column class="p-[13px] relative">
+                <label class="absolute top-4 left-[13px] z-10">Positioned</label>
+                <label class="text-gray-700 odd:opacity-75">Flow content under the positioned label.</label>
+            </column>
+        </column>
+    }
+}

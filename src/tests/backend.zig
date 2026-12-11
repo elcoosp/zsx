@@ -19,6 +19,36 @@ test "backend: shipped adapters satisfy contract v1" {
     try std.testing.expectEqual(backend.Issue.none, backend.audit(nanoui.Adapter(nanoui.StubNanoui)).issue);
 }
 
+test "backend: anytype options are rejected (WP 4.9 concrete opts)" {
+    const AnyOpts = struct {
+        pub const caps = backend.Capabilities{ .layout_stack = true };
+        const Widget = struct {
+            pub fn end(self: Widget) void {
+                _ = self;
+            }
+        };
+        pub fn column(_: *u8, _: anytype) Widget {
+            return .{};
+        }
+    };
+    try std.testing.expectEqual(backend.Issue.wrong_param, backend.audit(AnyOpts).issue);
+    try std.testing.expectEqualStrings("column", backend.audit(AnyOpts).primitive);
+}
+
+test "backend: style.Options shape matches the contract mirror" {
+    const style = @import("shadcn").style;
+    const a = @typeInfo(style.Options).@"struct".field_names;
+    const b = @typeInfo(backend.Options).@"struct".field_names;
+    try std.testing.expectEqual(a.len, b.len);
+    for (a) |name| {
+        var found = false;
+        for (b) |other| if (std.mem.eql(u8, name, other)) {
+            found = true;
+        };
+        try std.testing.expect(found);
+    }
+}
+
 test "backend: capabilities count is stable" {
     const caps: backend.Capabilities = .{ .layout_stack = true, .content_text = true };
     try std.testing.expect(caps.has(.layout_stack));

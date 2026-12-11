@@ -46,6 +46,9 @@ pub const lossless = @import("lossless.zig");
 /// source into the annotated snippet a developer reads. Same barrel, same
 /// one-file-one-module reason; see `render.zig`.
 pub const render = @import("render.zig");
+/// A11y tree in the IR + lints (WP 4.8): roles/names/states from HIR, and the
+/// `ZSX0025`–`ZSX0027` warnings the checker emits under `check_lints`.
+pub const a11y = @import("a11y.zig");
 const style = @import("style.zig");
 const registry = @import("registry.zig");
 
@@ -64,6 +67,10 @@ pub const Options = struct {
     /// Run the lint pass (WP 1.7): unused loop bindings, empty loop bodies,
     /// text directly inside layout containers. Warnings only.
     check_lints: bool = true,
+    /// Run the WP 4.8 a11y lints (`ZSX0025`–`ZSX0027`). Still gated on
+    /// `check_lints`; grammar-corpus checks turn this off (valid grammar is
+    /// not the same contract as an accessible name).
+    check_a11y: bool = true,
     /// Parse the Zig side of a whole `.zsx` file (blocks replaced by `{}`) and
     /// report syntax errors at their `.zsx` offsets (WP 1.4). Off by default
     /// because `checkSource` is also used on detached markup fragments.
@@ -189,7 +196,7 @@ pub fn checkMarkup(a: std.mem.Allocator, markup: []const u8, base: usize, idx: d
                         try list.err(idx, src_name, ot.off, ot.end - ot.off, .multiple_roots, "second root element; a zsx!{{ block has exactly one root (wrap siblings in a <> fragment)", .{});
                     }
                 }
-                if (opts.check_classes) try checkClasses(idx, src_name, ot, list);
+                if (opts.check_classes) try checkClasses(a, idx, src_name, ot, list);
                 if (opts.check_props) try checkProps(a, idx, src_name, ot, list);
                 if (opts.check_lints) {
                     markContent(ctrls.items);
@@ -319,6 +326,9 @@ pub fn checkMarkup(a: std.mem.Allocator, markup: []const u8, base: usize, idx: d
     for (ctrls.items) |frame| {
         try list.err(idx, src_name, frame.off, 1 + 1 + scan.ctrlName(frame.kind).len, .unclosed_ctrl, "{{{s}}} never closed", .{scan.ctrlName(frame.kind)});
     }
+    if (opts.check_lints and opts.check_a11y) {
+        _ = a11y.lintMarkup(a, markup, base, idx, src_name, list) catch {};
+    }
 }
 
 /// Unknown-prop errors for built-in components (F7): a typo such as
@@ -360,7 +370,7 @@ fn checkProps(a: std.mem.Allocator, idx: diag.LineIndex, src_name: []const u8, o
 }
 
 /// Class warnings, one per unknown token in a `class="..."` attribute.
-fn checkClasses(idx: diag.LineIndex, src_name: []const u8, ot: scan.OpenTag, list: *diag.List) !void {
+fn checkClasses(a: std.mem.Allocator, idx: diag.LineIndex, src_name: []const u8, ot: scan.OpenTag, list: *diag.List) !void {
     for (ot.attrs) |attr| {
         if (!std.mem.eql(u8, attr.name, "class")) continue;
         switch (attr.value) {
@@ -369,7 +379,12 @@ fn checkClasses(idx: diag.LineIndex, src_name: []const u8, ot: scan.OpenTag, lis
                 while (it.next()) |cls| {
                     if (cls.len == 0) continue;
                     if (!style.isKnownClass(cls)) {
-                        try list.warn(idx, src_name, attr.off, attr.name.len + 1 + v.len + 2, .unknown_class, "unknown class '{s}' (will error at build)", .{cls});
+                        if (style.suggestClass(a, cls) catch null) |sug| {
+                            const help = try std.fmt.allocPrint(a, "did you mean `{s}`?{s}", .{ sug.text, if (sug.variant_hint) " (this utility exists with a variant)" else "" });
+                            try list.warnHelp(idx, src_name, attr.off, attr.name.len + 1 + v.len + 2, .unknown_class, "unknown class '{s}' (will error at build)", .{cls}, help);
+                        } else {
+                            try list.warn(idx, src_name, attr.off, attr.name.len + 1 + v.len + 2, .unknown_class, "unknown class '{s}' (will error at build)", .{cls});
+                        }
                     }
                 }
             },

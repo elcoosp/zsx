@@ -35,6 +35,15 @@ lives in `.zig-cache` and is imported by module name.
 | `src/lib/raster.zig` | deterministic RGBA rasterizer + PNG (WP 4.4) |
 | `src/lib/headless.zig` | headless scene → layout, draw list, a11y, PNG (WP 4.5) |
 | `src/rt/conformance.zig` | one 320-case corpus run against every backend (WP 4.6) |
+| `src/lib/test_harness.zig` | Testing-Library-style harness over headless (WP 4.7) |
+| `src/rt/a11y.zig` | a11y tree in the IR + lints ZSX0025–27 (WP 4.8) |
+| `src/rt/style.zig` | shim over the unified resolver + `styleFrom` (WP 5.3); compilations including it must link the `shadcn` module |
+| `src/lib/style.zig` | the one unified style resolver (WP 5.3) |
+| `src/lib/style_tables.zig` | generated style tables (WP 5.2; regenerate via `zig build gen-style-tables`, never hand-edit) |
+| `src/lib/tui.zig` | ANSI cell renderer over headless scenes (WP 6.2) |
+| `src/lib/visual.zig` | visual-regression corpus, perceptual diff, baselines + HTML report (WP 4.10) |
+| `spec/visual/` | committed visual-baseline PNGs (`zig build visual`) |
+| canonical backend `Options` | `zsx.style.Options` (`src/lib/style.zig`), re-exported `shadcn.UiOptions`; adapters import it via `@import("shadcn")` (WP 4.9) |
 | `src/gen.zig` | `zsx-gen` host executable |
 | `zsx.zig` | `addViews` / `addViewsLocal` build helpers |
 | `src/cli.zig` | `zsx` CLI (`fmt`, `check --format json`, `gen`, …) |

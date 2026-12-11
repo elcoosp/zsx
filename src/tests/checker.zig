@@ -523,3 +523,24 @@ test "zig syntax: valid Zig side plus markup is clean" {
 fn markupSlice(src: []const u8, off: usize, len: usize) []const u8 {
     return src[off .. off + len];
 }
+
+test "checker: unknown class suggests the nearest known class (WP 5.10)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var list = diag.List.init(a);
+    try checker.checkSource(a, "pub fn v() void { zsx!{ <column class=\"bg-blu-500 hover-blue-500 zzzzzzzzqqqq\"><label>x</label></column> } }", "t.zsx", .{}, &list);
+    var helps = std.array_list.Managed([]const u8).init(a);
+    for (list.items.items) |d| {
+        if (d.code == .unknown_class) {
+            if (d.help) |h| try helps.append(h);
+        }
+        if (d.code == .unknown_class and std.mem.indexOf(u8, d.message, "zzzzzzzzqqqq") != null) {
+            try std.testing.expect(d.help == null);
+        }
+    }
+    try std.testing.expectEqual(@as(usize, 2), helps.items.len);
+    try std.testing.expect(std.mem.indexOf(u8, helps.items[0], "did you mean `bg-blue-500`") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helps.items[1], "did you mean `hover:bg-blue-500`") != null);
+    try std.testing.expect(std.mem.indexOf(u8, helps.items[1], "exists with a variant") != null);
+}

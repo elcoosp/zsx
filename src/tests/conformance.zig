@@ -25,7 +25,7 @@ test "conformance: every backend passes the v1 corpus" {
         }
     }
     try std.testing.expect(report.allPassed());
-    try std.testing.expectEqual(@as(usize, 4), report.backends.len);
+    try std.testing.expectEqual(@as(usize, 5), report.backends.len);
     try std.testing.expectEqual(cases.len, report.total_cases);
     for (report.backends) |backend| {
         try std.testing.expectEqual(cases.len, backend.cases);
@@ -43,6 +43,7 @@ test "conformance: report JSON is stable and names every backend" {
     const json = try report.toJson(a);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"schema\":1") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"headless\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, json, "\"tui\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"html\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"dvui\"") != null);
     try std.testing.expect(std.mem.indexOf(u8, json, "\"nanoui\"") != null);

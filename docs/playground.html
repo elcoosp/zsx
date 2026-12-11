@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>ZSX playground (wasm)</title>
+<style>body{font-family:system-ui,sans-serif;margin:2rem}pre{background:#0f172a;color:#e2e8f0;padding:1rem;border-radius:.5rem;white-space:pre-wrap}</style>
+</head>
+<body>
+<main>
+<h1>ZSX playground</h1>
+<p>Type to drive the retained signal inside the wasm module; each keystroke re-renders a frame.</p>
+<label for="t">Signal text</label>
+<input id="t" value="Hello from wasm" size="40">
+<pre id="out">loading…</pre>
+</main>
+<script type="module">
+const res = await fetch("../zig-out/bin/zsx-wasm-hello.wasm");
+const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
+const ex = instance.exports;
+const enc = new TextEncoder(), dec = new TextDecoder();
+const input = document.getElementById("t");
+const out = document.getElementById("out");
+function frame() {
+  const base = ex.zsx_buf_ptr();
+  const msg = enc.encode(input.value);
+  new Uint8Array(ex.memory.buffer).set(msg, base + 4096);
+  ex.zsx_set_text(base + 4096, msg.length);
+  const len = ex.zsx_render();
+  out.textContent = dec.decode(new Uint8Array(ex.memory.buffer).slice(base, base + len));
+}
+input.addEventListener("input", frame);
+frame();
+</script>
+</body>
+</html>

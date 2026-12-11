@@ -3,6 +3,127 @@
 ## Unreleased
 
 ### Added
+- **XL batch 6 (RC1 prep).** Browser-verified wasm playground (axe-clean),
+  hydration by stable ID, live-verified `zsx web serve`, inspector socket
+  smoke-verified, Ed25519 release signing wired (public key committed,
+  private key via CI secrets), and RC1 scorecard final pass.
+- **XL batch 5.** Wasm retained module + joystick-free Node smoke (7.5),
+  hydration by stable ID (7.6/7.4 depth), HTTP dev server (7.7), axe CI step
+  (7.8), inspector socket loop (9.3), component depth batch (8.x), dashboard
+  reference app (12.3), Book chapters (12.1), release workflow (11.6/13.x prep).
+- **XL batch 4.** Real raylib build wiring (6.3), freestanding wasm32
+  retained-render module at 9 KB gzip (7.5), hydration ID checks (7.6),
+  `zsx web serve` static dev server (7.7), axe CI step (7.8, driver-managed),
+  inspector protocol (9.3), profiler overlay (9.4), and the docs landing page (12.4).
+- **XL batch 3.** Retained-strategy codegen (`--strategy retained` emits
+  `bindText` registrations for `.get()` holes, WP 7.4), animation
+  primitives (8.9), i18n catalogs (8.11), theme gallery (8.12), fuzz seed
+  corpus (11.3), and the M10 perf slices (layout cache 10.3, measure memo
+  10.5, virtualization 10.4, dead-branch elimination 10.2).
+- **XL batch 2: components + tooling.** Focus typeahead/layers (8.1), new
+  primitives and form/feedback components (8.2/8.3/8.7), `zsx inspect`
+  (9.3), harness profiler (9.4), hydration ID checks (7.6), generated API
+  reference (12.2), migration guide + talks kit (12.5/12.9), soak test (11.10).
+- **XL batch: perf + tooling.** Layout cache + measure memoization (10.3/10.5),
+  dead-branch elimination in codegen (10.2), `zsx inspect` (9.3), harness
+  profiler (9.4), router matching (7.9), ReleaseSmall profile measured
+  −24% on the dvui hello binary (10.7), and hardening docs (11.5–11.8).
+- **M6/M7 continuation batch 2.** `zsx dev` (watch + rebuild loop, WP 9.2),
+  HIR static-ratio in `--explain-cost` (7.2), signals + retained binding
+  runtime first slices (7.1/7.4), differential AST/HIR testing (11.4), and
+  the static bench dashboard (10.1).
+- **M6 continuation batch.** TUI backend (6.2, cell renderer + conformance
+  backend), raylib draw mapping + ADR-0013 (6.3; cimgui deferred honestly,
+  6.4), nanoui Tier 2 evidence (6.5: stateless, real build green),
+  `zsx init --template backend` authoring kit (6.6), zero-allocation proof
+  harness API (6.7), generated support matrix + cross-backend parity (6.8/6.9).
+- **RFC-0004 signals (7.1)**, HTML XSS suite (7.3), component audit (8.13),
+  hot-reload spike ADR-0014 (9.1), record/replay in `zsx.testing` (9.5),
+  perf budgets (10.9), API inventory + diff gate (11.1), governance +
+  security docs (12.6), Book skeleton (12.1), RC scorecard (13.1).
+- **TUI backend first slice (M6 WP 6.2).** `zsx.tui` renders headless scenes
+  to ANSI cell grids (truecolor/256/16 fallbacks, Unicode widths, semantic
+  text snapshot, input parsing) and joins the conformance corpus as a fifth
+  backend. `zig build example-tui` prints a showcase frame.
+- **dvui Tier 1 first slice (M6 WP 6.1).** The real dvui app builds again
+  (drift from WP 4.8/5.4 fixed), bold text uses the theme heading font, and
+  the todo example gains a real windowed dvui variant
+  (`zig build build-dvui -Ddvui=true`) wired into real-backend CI. AccessKit
+  a11y passes through dvui's own support.
+- **Unknown-class DX (M5 WP 5.10).** `zsx check` ZSX0009 warnings (and LSP
+  class hover) now suggest the nearest known class — including variant-form
+  rewrites like `hover-blue-500` → `hover:bg-blue-500` — with far-off tokens
+  getting no suggestion. M5 is complete.
+- **Atomic CSS emission (M5 WP 5.9).** The HTML adapter gains an opt-in
+  atomic mode (`html.Output` + `html.Css` collector): one hashed class per
+  unique declaration, deterministic sorted stylesheet, content-hashed
+  filename (`zsx-<hash>.css`), theme-token CSS variables with dark
+  overrides. `zsx init --template web` renders atomic CSS by default.
+- **Style interning (M5 WP 5.8).** Repeated styles (used 2+ times in a block)
+  are emitted once into a per-block `ZsxStyleTable` and referenced by index;
+  single-use styles stay inline. Dead entries cannot occur by construction.
+- **Dynamic classes `zsx.cls` (M5 WP 5.7).** `class={zsx.cls(.{ "p-2",
+  .when(ctx.busy, "opacity-50"), .either(...) })}` on intrinsic elements:
+  candidates are validated at generation time (a typo anywhere fails the
+  build), always-parts fold into the static style, and conditional parts
+  merge at runtime via a typed prelude + `mergeOptions`. Components reject
+  dynamic `class` in this slice.
+- **Theme tokens, first slice (M5 WP 5.6).** Built-in light/dark themes with
+  colour/radius/spacing/font tokens (`bg-primary`, `rounded-card`, `p-card`,
+  `font-display`); `dark:` layers resolve against the dark theme. Tokens flow
+  through `Options` as indirection: headless switches theme at render time
+  with no view rebuild, HTML emits `var(--zsx-*)` CSS variables with dark
+  media overrides. `theme.zon` custom themes are a later slice.
+- **Variants & states, first slice (M5 WP 5.5).** `hover:`, `focus:`,
+  `active:`, `disabled:`, `focus-within:`, `group-hover:`, `dark:`, breakpoint
+  (`sm:`–`xl:`) and structural (`first:`/`last:`/`odd:`/`even:`) variants
+  resolve into style layers plumbed through codegen as `Options.variants`.
+  The HTML adapter emits deterministic hashed classes with real CSS rules
+  (pseudo-classes, `prefers-color-scheme` and min-width media queries);
+  headless stores the layers. Variant stacking and layout utilities under
+  variants are documented slice-1 errors.
+- **Full utility surface, first slice (M5 WP 5.4).** The resolver now accepts
+  the RFC-0003 families: full palette and spacing scale, per-side
+  padding/margin, sizing incl. fractions, flex/grid/border/shadow/opacity/
+  overflow/position/aspect utilities, and arbitrary values (`p-[13px]`,
+  `bg-[#3b82f6]`). New fields flow through codegen into every adapter;
+  coverage matrix in `docs/style-coverage.md`.
+- **Unified style engine (M5 WP 5.3, kill F9).** `src/lib/style.zig` and
+  `src/rt/style.zig` are merged into one table-driven resolver used by the
+  generator, checker and comptime components; the rt file is now a shim.
+  Golden output is unchanged.
+- **Style table generator (M5 WP 5.2).** `zig build gen-style-tables`
+  deterministically regenerates `src/lib/style_tables.zig` (22-hue × 11-shade
+  palette, spacing/radii/font/shadow/breakpoint scales per RFC-0003) with
+  golden parity for every previously shipped token value.
+- **RFC-0003 style language (M5 WP 5.1).** The style language is now specified
+  in `docs/rfc/0003-style-language.md`: token grammar, utility families and
+  scales, variants, arbitrary values, theme-token references and `zsx.cls`
+  dynamic composition — with an explicit no-cascade resolution model and a
+  list of intentionally unsupported features. Implementation follows in
+  WP 5.2–5.4 (table generator, unified resolver, full utility surface).
+- **Visual-regression pipeline (M4 WP 4.10).** `zig build visual` renders a
+  deterministic headless corpus and diffs it against committed PNG baselines
+  (`spec/visual/`) with perceptual + per-channel tolerance, writing a
+  self-contained HTML report (baseline/actual/diff images) that CI attaches
+  on failure. `-Dupdate-visual` rewrites baselines behind a review notice.
+  M4 is complete: headless is the reference backend.
+- **Adapters ported to contract v1 (M4 WP 4.9).** Generated views, shadcn and
+  all four adapters now share one concrete `UiOptions` struct
+  (`zsx.style.Options`); `backend.audit` rejects `anytype` options. Options
+  reflection (`@hasField` unwrapping) is removed from every adapter, and the
+  nanoui adapter no longer keeps a leaked global text-buffer cache (F13) —
+  buffers are per-call and synced back to the caller. `zsx init` templates
+  link the shadcn module the adapters import.
+- **`zsx-test` harness first slice (M4 WP 4.7).** `zsx.testing` drives the
+  headless backend Testing-Library-style: role/name/text queries, click, type
+  and press (with focus tracking), a11y/pixel snapshots with tolerance,
+  deterministic PNG and a fake clock. Cookbook: `docs/testing.md`.
+- **A11y tree in the IR + lints (M4 WP 4.8).** `zsx.a11y` lowers HIR to an
+  accessibility tree (roles, names, states, resolved colors) and `zsx check`
+  warns on missing accessible names (ZSX0025), focus traps (ZSX0026) and
+  low-contrast color pairs (ZSX0027). Dynamic/expression names are never
+  flagged; a preceding `<Label>` names the following input.
 - **Backend conformance suite first slice (M4 WP 4.6).** `zsx.conformance`
   expresses 320 scenarios once as backend-independent trees and runs them
   against headless (exact a11y tree, counts, draw text), HTML (semantic counts

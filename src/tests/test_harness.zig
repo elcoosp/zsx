@@ -137,3 +137,62 @@ test "testing: layout box accessor follows a11y bounds" {
     try std.testing.expectEqual(@as(f32, 6), box.y);
     try std.testing.expect(box.width > 0);
 }
+
+test "testing: expectNoAllocs proves warm frames allocate nothing (WP 6.7)" {
+    var counting = testing.CountingAllocator{ .parent = std.testing.allocator };
+    var h = try testing.Harness.init(counting.allocator(), 120, 80);
+    defer h.deinit();
+    const col = ui.column(h.scenePtr(), .{});
+    ui.text(h.scenePtr(), "Warm", .{});
+    col.end();
+
+    const Frame = struct {
+        fn warm(hh: *testing.Harness) anyerror!void {
+            _ = try hh.renderer();
+        }
+        fn cold(hh: *testing.Harness) anyerror!void {
+            ui.text(hh.scenePtr(), "More", .{});
+            hh.invalidate();
+            _ = try hh.renderer();
+        }
+    };
+    try Frame.warm(&h); // populate the render cache first
+    try h.expectNoAllocs(&counting, Frame.warm);
+    try std.testing.expectError(testing.Error.AllocationsOccurred, h.expectNoAllocs(&counting, Frame.cold));
+}
+
+test "testing: record and replay user actions (WP 9.5)" {
+    const show = struct {
+        fn build(h: *testing.Harness) !void {
+            const col = ui.column(h.scenePtr(), .{ .gap = 4 });
+            var checked = false;
+            _ = ui.checkbox(h.scenePtr(), "Remember", &checked, .{});
+            var buf: [32]u8 = undefined;
+            @memset(&buf, 0);
+            ui.textEntry(h.scenePtr(), &buf, .{ .placeholder = "Name" });
+            col.end();
+        }
+    };
+
+    var h1 = try testing.Harness.init(std.testing.allocator, 320, 200);
+    defer h1.deinit();
+    try show.build(&h1);
+    h1.startRecording();
+    const remember = try h1.getByRole(.checkbox, .{ .name = "Remember" });
+    try h1.click(remember);
+    const entry = try h1.getByRole(.text_entry, .{ .name = "Name" });
+    try h1.typeText(entry, "Ada");
+    const actions = try h1.stopRecording();
+    defer testing.Harness.freeRecorded(std.testing.allocator, actions);
+    try std.testing.expectEqual(@as(usize, 2), actions.len);
+    const snap1 = try h1.snapshotA11y();
+    defer h1.a.free(snap1);
+
+    var h2 = try testing.Harness.init(std.testing.allocator, 320, 200);
+    defer h2.deinit();
+    try show.build(&h2);
+    try h2.replay(actions);
+    const snap2 = try h2.snapshotA11y();
+    defer h2.a.free(snap2);
+    try std.testing.expectEqualStrings(snap1, snap2);
+}

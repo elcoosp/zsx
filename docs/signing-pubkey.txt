@@ -1,0 +1,1 @@
+zsx-release-signing ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICGAqV5rF4HmrwiIZK06tL6YSkozJVdSqSwIN18Us7+8

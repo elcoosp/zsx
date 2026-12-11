@@ -612,3 +612,110 @@ snap.zsx:2:9: error[ZSX0024]: invalid value 'primry' for prop 'variant' on <Butt
 2 | <Button variant="primry">Save</Button>
   |         ^^^^^^^^^^^^^^^^
 3 | }
+=== unknown-class-suggestion context=0 ===
+snap.zsx:2:9: warning[ZSX0009]: unknown class 'bg-blu-500' (will error at build)
+  help: did you mean `bg-blue-500`?
+2 | <column class="bg-blu-500">
+  |         ^^^^^^^^^^^^^^^^^^
+=== unknown-class-suggestion context=1 ===
+snap.zsx:2:9: warning[ZSX0009]: unknown class 'bg-blu-500' (will error at build)
+  help: did you mean `bg-blue-500`?
+1 | zsx!{
+2 | <column class="bg-blu-500">
+  |         ^^^^^^^^^^^^^^^^^^
+3 | <label>x</label>
+=== unknown-class-suggestion context=2 ===
+snap.zsx:2:9: warning[ZSX0009]: unknown class 'bg-blu-500' (will error at build)
+  help: did you mean `bg-blue-500`?
+1 | zsx!{
+2 | <column class="bg-blu-500">
+  |         ^^^^^^^^^^^^^^^^^^
+3 | <label>x</label>
+4 | </column>
+=== unknown-class-suggestion context=3 ===
+snap.zsx:2:9: warning[ZSX0009]: unknown class 'bg-blu-500' (will error at build)
+  help: did you mean `bg-blue-500`?
+1 | zsx!{
+2 | <column class="bg-blu-500">
+  |         ^^^^^^^^^^^^^^^^^^
+3 | <label>x</label>
+4 | </column>
+5 | }
+=== a11y-missing-name context=0 ===
+snap.zsx:3:1: warning[ZSX0025]: <Input> (text_entry) has no accessible name; add text content, `text=`/`label=`, or a preceding <Label>
+3 | <Input buffer={&ctx.buf} placeholder="Name" />
+  | ^^^^^^
+=== a11y-missing-name context=1 ===
+snap.zsx:3:1: warning[ZSX0025]: <Input> (text_entry) has no accessible name; add text content, `text=`/`label=`, or a preceding <Label>
+2 | <column>
+3 | <Input buffer={&ctx.buf} placeholder="Name" />
+  | ^^^^^^
+4 | </column>
+=== a11y-missing-name context=2 ===
+snap.zsx:3:1: warning[ZSX0025]: <Input> (text_entry) has no accessible name; add text content, `text=`/`label=`, or a preceding <Label>
+1 | zsx!{
+2 | <column>
+3 | <Input buffer={&ctx.buf} placeholder="Name" />
+  | ^^^^^^
+4 | </column>
+5 | }
+=== a11y-missing-name context=3 ===
+snap.zsx:3:1: warning[ZSX0025]: <Input> (text_entry) has no accessible name; add text content, `text=`/`label=`, or a preceding <Label>
+1 | zsx!{
+2 | <column>
+3 | <Input buffer={&ctx.buf} placeholder="Name" />
+  | ^^^^^^
+4 | </column>
+5 | }
+=== a11y-focus-trap context=0 ===
+snap.zsx:3:1: warning[ZSX0026]: positive tabindex=3 on <button> breaks natural focus order; use 0 or DOM order
+3 | <button tabindex="3">Jump</button>
+  | ^^^^^^^
+=== a11y-focus-trap context=1 ===
+snap.zsx:3:1: warning[ZSX0026]: positive tabindex=3 on <button> breaks natural focus order; use 0 or DOM order
+2 | <column>
+3 | <button tabindex="3">Jump</button>
+  | ^^^^^^^
+4 | </column>
+=== a11y-focus-trap context=2 ===
+snap.zsx:3:1: warning[ZSX0026]: positive tabindex=3 on <button> breaks natural focus order; use 0 or DOM order
+1 | zsx!{
+2 | <column>
+3 | <button tabindex="3">Jump</button>
+  | ^^^^^^^
+4 | </column>
+5 | }
+=== a11y-focus-trap context=3 ===
+snap.zsx:3:1: warning[ZSX0026]: positive tabindex=3 on <button> breaks natural focus order; use 0 or DOM order
+1 | zsx!{
+2 | <column>
+3 | <button tabindex="3">Jump</button>
+  | ^^^^^^^
+4 | </column>
+5 | }
+=== a11y-low-contrast context=0 ===
+snap.zsx:3:1: warning[ZSX0027]: text/background contrast 1.92:1 is below 3.0:1 on <button>
+3 | <button class="bg-yellow-500 text-white">Go</button>
+  | ^^^^^^^
+=== a11y-low-contrast context=1 ===
+snap.zsx:3:1: warning[ZSX0027]: text/background contrast 1.92:1 is below 3.0:1 on <button>
+2 | <column>
+3 | <button class="bg-yellow-500 text-white">Go</button>
+  | ^^^^^^^
+4 | </column>
+=== a11y-low-contrast context=2 ===
+snap.zsx:3:1: warning[ZSX0027]: text/background contrast 1.92:1 is below 3.0:1 on <button>
+1 | zsx!{
+2 | <column>
+3 | <button class="bg-yellow-500 text-white">Go</button>
+  | ^^^^^^^
+4 | </column>
+5 | }
+=== a11y-low-contrast context=3 ===
+snap.zsx:3:1: warning[ZSX0027]: text/background contrast 1.92:1 is below 3.0:1 on <button>
+1 | zsx!{
+2 | <column>
+3 | <button class="bg-yellow-500 text-white">Go</button>
+  | ^^^^^^^
+4 | </column>
+5 | }

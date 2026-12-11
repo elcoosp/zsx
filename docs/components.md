@@ -415,3 +415,79 @@ test "demo view" {
   field; use a wrapping row with padding instead.
 - **Dynamic classes**: class strings must be comptime-known. Runtime class
   expressions compile-error.
+
+### `Spacer`
+
+Flexible empty space (`flex_grow = 1` column). Usage: `<Spacer />`.
+
+### `Kbd`
+
+Keyboard-key styled text with border and small padding. Usage: `<Kbd text="Ctrl+S" />`.
+
+### `Code`
+
+Inline monospace code text. Usage: `<Code text="zsx!{}" />`.
+
+### `AspectRatio`
+
+Locks a box to an aspect ratio (default 16:9). Usage: `<AspectRatio ratio={1.5}>…</AspectRatio>` — content is a slot in richer compositions; the primitive itself reserves the ratio box.
+
+### `Stack`
+
+Vertical stack container (direction overridable via class). Usage: `<Stack>…</Stack>`.
+
+### `Icon`
+
+Glyph text icon. Usage: `<Icon glyph="★" />`.
+
+### `Grid`
+
+Row container carrying grid column/row counts. Usage: `<Grid cols={3}>…</Grid>`.
+
+### `Scroll`
+
+Scrollable column container (`overflow: auto`). Usage: `<Scroll>…</Scroll>`.
+
+### `PasswordInput`
+
+Masked-echo text field (masking is backend-side). Usage: `<PasswordInput buffer={&ctx.pw} placeholder="Password" />`.
+
+### `NumberInput`
+
+Text entry parsed to `*f32` on each render. Usage: `<NumberInput buffer={&ctx.buf} value={&ctx.amount} />`.
+
+### `RadioGroup`
+
+Single-select option list with roving highlight. Usage: `<RadioGroup options={&[_][]const u8{"A","B"}} selected={&ctx.sel} />`.
+
+### `Spinner`
+
+Deterministic frame glyph (`-\|/` by `frame`). Usage: `<Spinner frame={ctx.frame} />`.
+
+### `EmptyState`
+
+Title + description placeholder block. Usage: `<EmptyState title="Nothing here" description="…" />`.
+
+### `Banner`
+
+Toned notice block (`info|success|warning|error`). Usage: `<Banner tone="warning" text="…" />`.
+
+### `Select`
+
+Single-select dropdown (cycles on activate). Usage: `<Select options={…} selected={&ctx.sel} />`.
+
+### `Dialog`
+
+Modal-style panel with title + content slot. Usage: `<Dialog title="Confirm">…</Dialog>`.
+
+### `Table`
+
+Header + rows grid of text cells. Usage: `<Table headers={…} rows={…} />`.
+
+### `VirtualList`
+
+Windowed long list (fixed row height) rendering only visible rows + spacers. Usage: `<VirtualList count={n} scroll={&ctx.scroll} />`.
+
+### `Markdown`
+
+Subset markdown (`#`/`##`/`###` headings, `-` bullets, paragraphs) rendered as styled text rows. Usage: `<Markdown text={ctx.body} />`.

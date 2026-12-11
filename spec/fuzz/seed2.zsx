@@ -1,0 +1,17 @@
+pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    zsx!{
+        <column>
+            {for ctx.items as item}
+                <label>{item}</label>
+            {:else}
+                <label>empty</label>
+            {/for}
+            {switch ctx.state}
+                {:case 1}
+                    <label>one</label>
+                {:else}
+                    <label>other</label>
+            {/switch}
+        </column>
+    }
+}

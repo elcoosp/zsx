@@ -1,0 +1,10 @@
+pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    zsx!{
+        <column class="p-4">
+            <label>{ctx.title}</label>
+            {if ctx.show}
+                <button on:click={ctx.go()}>Go</button>
+            {/if}
+        </column>
+    }
+}

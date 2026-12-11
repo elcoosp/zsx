@@ -12,6 +12,7 @@ pub fn main(init: std.process.Init) !void {
     var root: []const u8 = ".";
     var update = false;
     var to_stdout = false;
+    var support_matrix = false;
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--root")) {
@@ -21,6 +22,8 @@ pub fn main(init: std.process.Init) !void {
             update = true;
         } else if (std.mem.eql(u8, args[i], "--stdout")) {
             to_stdout = true;
+        } else if (std.mem.eql(u8, args[i], "--support-matrix")) {
+            support_matrix = true;
         } else {
             std.debug.print("conformance: unknown arg '{s}'\n", .{args[i]});
             return error.BadArgs;
@@ -31,6 +34,15 @@ pub fn main(init: std.process.Init) !void {
     const report = try conformance.runAll(a, cases);
     const json_raw = try report.toJson(a);
     const json = try std.fmt.allocPrint(a, "{s}\n", .{json_raw});
+
+    if (support_matrix) {
+        const md = try conformance.supportMatrix(a, report);
+        const path = try std.fs.path.join(a, &.{ root, "docs", "support-matrix.md" });
+        const f = try std.Io.Dir.cwd().createFile(io, path, .{ .truncate = true });
+        defer f.close(io);
+        try f.writeStreamingAll(io, md);
+        std.debug.print("conformance: support matrix written to {s}\n", .{path});
+    }
 
     if (to_stdout) {
         std.debug.print("{s}", .{json});

@@ -7,6 +7,11 @@
             .hash = "dvui-0.6.0-dev-AQFJmROtBAGQY_PnyAZrF1ccsgzQaWPNp0LWI55FM5Nk",
             .lazy = true,
         },
+        .raylib_zig = .{
+            .url = "git+https://github.com/raylib-zig/raylib-zig#f6de93c03197260df941b36ddf3b8dab12bcd393",
+            .hash = "raylib_zig-6.0.0-KE8REN2mBQC2nQqk9ILHtZgMfQ-3tZpKCvyhmyUPra_3",
+            .lazy = true,
+        },
         .nanoui = .{
             .url = "git+https://github.com/justrach/nanoui?ref=main#e26765e8422f0a719e3bb90d9d97067d92d495b7",
             .hash = "nanoui-0.12.0-we0KMbp2JQDpk0V0TsRtnyfRjh3MzkJUpBCekoD2YdOc",

@@ -17,6 +17,8 @@
 const std = @import("std");
 const layout = @import("layout.zig");
 const raster = @import("raster.zig");
+/// Canonical contract options (WP 4.9) via the shadcn module.
+pub const ContractOptions = @import("shadcn").UiOptions;
 
 pub const Role = enum {
     root,
@@ -65,8 +67,12 @@ pub const Node = struct {
     checked: bool = false,
     focused: bool = false,
     number: f32 = 0,
+    variants: []const @import("shadcn").style.VariantLayer = &.{},
+    id_extra: ?usize = null,
     color_fill: ?raster.Color = null,
     color_text: ?raster.Color = null,
+    fill_token: ?@import("shadcn").style.ColorToken = null,
+    text_token: ?@import("shadcn").style.ColorToken = null,
     font_size: f32 = 16,
     radius: f32 = 0,
     children: std.array_list.Managed(u32),
@@ -76,11 +82,19 @@ pub const Node = struct {
     }
 };
 
+pub const Theme = @import("shadcn").style.Theme;
+pub const lightTheme = @import("shadcn").style.lightTheme;
+pub const darkTheme = @import("shadcn").style.darkTheme;
+
 pub const Scene = struct {
     a: std.mem.Allocator,
     nodes: std.array_list.Managed(Node),
     stack: std.array_list.Managed(u32),
     failed: bool = false,
+    /// Active theme for token resolution at render time (WP 5.6). Switch by
+    /// assigning `scene.theme = darkTheme` and re-rendering — no rebuild of
+    /// the view needed, and themes are plain data (no allocation).
+    theme: Theme = lightTheme,
 
     pub fn init(a: std.mem.Allocator) !Scene {
         var scene = Scene{
@@ -105,21 +119,21 @@ pub const Scene = struct {
         self.* = undefined;
     }
 
-    pub fn begin(self: *Scene, role: Role, direction: layout.Direction, opts: anytype) !Box {
+    pub fn begin(self: *Scene, role: Role, direction: layout.Direction, opts: ContractOptions) !Box {
         const idx = try self.add(role, opts);
         self.nodes.items[idx].style.direction = direction;
         try self.stack.append(idx);
         return .{ .scene = self, .index = idx };
     }
 
-    pub fn leaf(self: *Scene, role: Role, label: []const u8, opts: anytype) !u32 {
+    pub fn leaf(self: *Scene, role: Role, label: []const u8, opts: ContractOptions) !u32 {
         const idx = try self.add(role, opts);
         const node = &self.nodes.items[idx];
         node.label = label;
         return idx;
     }
 
-    fn add(self: *Scene, role: Role, opts: anytype) !u32 {
+    fn add(self: *Scene, role: Role, opts: ContractOptions) !u32 {
         var node = Node{ .role = role, .children = std.array_list.Managed(u32).init(self.a) };
         errdefer node.deinitChildren();
         applyDefaults(&node);
@@ -197,81 +211,66 @@ fn applyDefaults(node: *Node) void {
     }
 }
 
-fn applyOpts(node: *Node, opts: anytype) void {
-    if (comptime @hasField(@TypeOf(opts), "padding")) {
-        if (paddingOf(opts.padding)) |p| {
-            node.style.padding = .{ .left = p[0], .right = p[0], .top = p[1], .bottom = p[1] };
-        }
-    }
-    if (comptime @hasField(@TypeOf(opts), "gap")) {
-        if (numberOf(opts.gap)) |gap| node.style.gap = @max(0, gap);
-    }
-    if (comptime @hasField(@TypeOf(opts), "radius")) {
-        if (numberOf(opts.radius)) |r| node.radius = @max(0, r);
-    }
-    if (comptime @hasField(@TypeOf(opts), "font_size")) {
-        if (numberOf(opts.font_size)) |size| {
-            node.font_size = size;
-            node.style.min_height = @max(node.style.min_height, size);
-        }
-    }
-    if (comptime @hasField(@TypeOf(opts), "color_fill")) {
-        if (colorOf(opts.color_fill)) |c| node.color_fill = c;
-    }
-    if (comptime @hasField(@TypeOf(opts), "color_text")) {
-        if (colorOf(opts.color_text)) |c| node.color_text = c;
-    }
-    if (comptime @hasField(@TypeOf(opts), "width")) {
-        if (numberOf(opts.width)) |w| node.style.width = .{ .px = @max(0, w) };
-    }
-    if (comptime @hasField(@TypeOf(opts), "height")) {
-        if (numberOf(opts.height)) |h| node.style.height = .{ .px = @max(0, h) };
-    }
-}
-
-fn numberOf(v: anytype) ?f32 {
-    const T = @TypeOf(v);
-    if (comptime @typeInfo(T) == .optional) {
-        if (v) |inner| return numberOf(inner);
-        return null;
-    }
-    return switch (@typeInfo(T)) {
-        .int, .comptime_int => @floatFromInt(v),
-        .float, .comptime_float => @floatCast(v),
-        else => null,
+fn toLayoutSize(v: @import("shadcn").style.Size) layout.Size {
+    return switch (v) {
+        .auto => .auto,
+        .px => |px| .{ .px = @max(0, px) },
+        .percent => |pct| .{ .percent = pct },
     };
 }
 
-fn paddingOf(v: anytype) ?[2]f32 {
-    const T = @TypeOf(v);
-    if (comptime @typeInfo(T) == .optional) {
-        if (v) |inner| return paddingOf(inner);
-        return null;
+fn applyOpts(node: *Node, opts: ContractOptions) void {
+    if (opts.id_extra) |id| node.id_extra = id;
+    if (opts.padding) |pad| {
+        node.style.padding = .{ .left = pad.x, .right = pad.x, .top = pad.y, .bottom = pad.y };
     }
-    if (comptime @hasField(T, "x") and @hasField(T, "y")) {
-        const x = numberOf(@field(v, "x")) orelse 0;
-        const y = numberOf(@field(v, "y")) orelse 0;
-        return .{ x, y };
+    if (opts.gap) |gap| node.style.gap = @max(0, gap);
+    if (opts.radius) |r| node.radius = @max(0, r);
+    if (opts.font_size) |size| {
+        node.font_size = size;
+        node.style.min_height = @max(node.style.min_height, size);
     }
-    if (numberOf(v)) |n| return .{ n, n };
-    return null;
-}
-
-fn colorOf(v: anytype) ?raster.Color {
-    const T = @TypeOf(v);
-    if (comptime @typeInfo(T) == .optional) {
-        if (v) |inner| return colorOf(inner);
-        return null;
+    if (opts.color_fill) |c| node.color_fill = .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a };
+    if (opts.color_text) |c| node.color_text = .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a };
+    if (opts.color_fill_token) |t| node.fill_token = t;
+    if (opts.color_text_token) |t| node.text_token = t;
+    if (opts.width) |w| node.style.width = toLayoutSize(w);
+    if (opts.height) |h| node.style.height = toLayoutSize(h);
+    if (opts.min_width) |v| {
+        if (v.pxValue()) |px| node.style.min_width = @max(0, px);
     }
-    if (comptime @hasField(T, "r") and @hasField(T, "g") and @hasField(T, "b")) {
-        return raster.Color{
-            .r = @intCast(@field(v, "r")),
-            .g = @intCast(@field(v, "g")),
-            .b = @intCast(@field(v, "b")),
-            .a = if (comptime @hasField(T, "a")) @intCast(@field(v, "a")) else 255,
-        };
+    if (opts.max_width) |v| {
+        if (v.pxValue()) |px| node.style.max_width = @max(0, px);
     }
-    return null;
+    if (opts.min_height) |v| {
+        if (v.pxValue()) |px| node.style.min_height = @max(0, px);
+    }
+    if (opts.max_height) |v| {
+        if (v.pxValue()) |px| node.style.max_height = @max(0, px);
+    }
+    if (opts.direction) |d| node.style.direction = switch (d) {
+        .row => .row,
+        .column => .column,
+    };
+    if (opts.align_items) |a| node.style.align_items = switch (a) {
+        .start => .start,
+        .center => .center,
+        .end => .end,
+        .stretch => .stretch,
+    };
+    if (opts.justify_content) |j| node.style.justify_content = switch (j) {
+        .start => .start,
+        .center => .center,
+        .end => .end,
+        .space_between => .space_between,
+        .space_around => .space_around,
+    };
+    if (opts.flex_grow) |g| node.style.flex_grow = @max(0, g);
+    if (opts.position) |pos| node.style.absolute = pos == .absolute;
+    if (opts.left) |v| node.style.left = v;
+    if (opts.top) |v| node.style.top = v;
+    if (opts.aspect_ratio) |v| node.style.aspect_ratio = v;
+    if (opts.variants.len != 0) node.variants = opts.variants;
 }
 
 pub const FillRect = struct {
@@ -393,58 +392,65 @@ fn emitTree(scene: *const Scene, boxes: []const layout.Box, idx: u32, out: *std.
     const node = scene.nodes.items[idx];
     const box = boxes[idx];
     const rect = raster.Rect{ .x = box.x, .y = box.y, .width = box.width, .height = box.height };
+    const theme_color = struct {
+        fn f(c: @import("shadcn").style.Color) raster.Color {
+            return .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a };
+        }
+    }.f;
+    const fill_c: ?raster.Color = if (node.fill_token) |t| theme_color(scene.theme.color(t)) else node.color_fill;
+    const text_c: ?raster.Color = if (node.text_token) |t| theme_color(scene.theme.color(t)) else node.color_text;
     switch (node.role) {
-        .root, .group => if (node.color_fill) |c| try out.append(.{ .fill_rect = .{ .rect = rect, .radius = node.radius, .color = c } }),
-        .text => try appendText(out, rect, node.label, node),
+        .root, .group => if (fill_c) |c| try out.append(.{ .fill_rect = .{ .rect = rect, .radius = node.radius, .color = c } }),
+        .text => try appendText(out, rect, node.label, node, text_c),
         .button => {
-            try out.append(.{ .fill_rect = .{ .rect = rect, .radius = node.radius, .color = node.color_fill orelse raster.Color.black } });
+            try out.append(.{ .fill_rect = .{ .rect = rect, .radius = node.radius, .color = fill_c orelse raster.Color.black } });
             try out.append(.{ .stroke_rect = .{ .rect = rect, .radius = node.radius, .width = 1, .color = raster.Color{ .r = 20, .g = 60, .b = 160 } } });
-            const color = node.color_text orelse raster.Color.white;
+            const color = text_c orelse raster.Color.white;
             try out.append(.{ .text = .{ .x = rect.x + node.style.padding.left, .y = rect.y + @max(0, (rect.height - node.font_size) / 2), .text = node.label, .size = node.font_size, .color = color } });
         },
         .text_entry, .text_area => {
-            try out.append(.{ .fill_rect = .{ .rect = rect, .radius = node.radius, .color = node.color_fill orelse raster.Color.white } });
+            try out.append(.{ .fill_rect = .{ .rect = rect, .radius = node.radius, .color = fill_c orelse raster.Color.white } });
             try out.append(.{ .stroke_rect = .{ .rect = rect, .radius = node.radius, .width = 1, .color = raster.Color{ .r = 156, .g = 163, .b = 175 } } });
             const label = if (node.value.len != 0) node.value else node.label;
-            try out.append(.{ .text = .{ .x = rect.x + node.style.padding.left, .y = rect.y + @max(0, (rect.height - node.font_size) / 2), .text = label, .size = node.font_size, .color = node.color_text orelse raster.Color.black } });
+            try out.append(.{ .text = .{ .x = rect.x + node.style.padding.left, .y = rect.y + @max(0, (rect.height - node.font_size) / 2), .text = label, .size = node.font_size, .color = text_c orelse raster.Color.black } });
         },
         .checkbox, .toggle => {
             const side = @min(@min(rect.width, rect.height), 20);
             const marker = raster.Rect{ .x = rect.x, .y = rect.y + (rect.height - side) / 2, .width = side, .height = side };
-            const fill = node.color_fill orelse raster.Color{ .r = 59, .g = 130, .b = 246 };
+            const fill = fill_c orelse raster.Color{ .r = 59, .g = 130, .b = 246 };
             try out.append(.{ .fill_rect = .{ .rect = marker, .radius = if (node.role == .toggle) side / 2 else 3, .color = if (node.checked) fill else raster.Color.white } });
             try out.append(.{ .stroke_rect = .{ .rect = marker, .radius = 3, .width = 1, .color = raster.Color{ .r = 120, .g = 128, .b = 140 } } });
-            try out.append(.{ .text = .{ .x = rect.x + side + 8, .y = rect.y + @max(0, (rect.height - node.font_size) / 2), .text = node.label, .size = node.font_size, .color = node.color_text orelse raster.Color.black } });
+            try out.append(.{ .text = .{ .x = rect.x + side + 8, .y = rect.y + @max(0, (rect.height - node.font_size) / 2), .text = node.label, .size = node.font_size, .color = text_c orelse raster.Color.black } });
         },
         .progress => {
             try out.append(.{ .fill_rect = .{ .rect = rect, .radius = rect.height / 2, .color = raster.Color{ .r = 226, .g = 232, .b = 240 } } });
             const pct = std.math.clamp(node.number, 0, 1);
-            try out.append(.{ .fill_rect = .{ .rect = .{ .x = rect.x, .y = rect.y, .width = rect.width * pct, .height = rect.height }, .radius = rect.height / 2, .color = node.color_fill orelse raster.Color{ .r = 59, .g = 130, .b = 246 } } });
+            try out.append(.{ .fill_rect = .{ .rect = .{ .x = rect.x, .y = rect.y, .width = rect.width * pct, .height = rect.height }, .radius = rect.height / 2, .color = fill_c orelse raster.Color{ .r = 59, .g = 130, .b = 246 } } });
         },
-        .divider => try out.append(.{ .fill_rect = .{ .rect = .{ .x = rect.x, .y = rect.y, .width = rect.width, .height = @max(1, rect.height) }, .color = node.color_fill orelse raster.Color{ .r = 220, .g = 220, .b = 220 } } }),
+        .divider => try out.append(.{ .fill_rect = .{ .rect = .{ .x = rect.x, .y = rect.y, .width = rect.width, .height = @max(1, rect.height) }, .color = fill_c orelse raster.Color{ .r = 220, .g = 220, .b = 220 } } }),
         .slider => {
             const track_h = @min(@as(f32, 4), rect.height);
             const track = raster.Rect{ .x = rect.x, .y = rect.y + (rect.height - track_h) / 2, .width = rect.width, .height = track_h };
             try out.append(.{ .fill_rect = .{ .rect = track, .radius = track_h / 2, .color = raster.Color{ .r = 210, .g = 216, .b = 224 } } });
             const pct = std.math.clamp(node.number, 0, 1);
-            try out.append(.{ .fill_rect = .{ .rect = .{ .x = track.x, .y = track.y, .width = track.width * pct, .height = track.height }, .radius = track_h / 2, .color = node.color_fill orelse raster.Color{ .r = 59, .g = 130, .b = 246 } } });
+            try out.append(.{ .fill_rect = .{ .rect = .{ .x = track.x, .y = track.y, .width = track.width * pct, .height = track.height }, .radius = track_h / 2, .color = fill_c orelse raster.Color{ .r = 59, .g = 130, .b = 246 } } });
             const knob = @min(rect.height, 18);
             try out.append(.{ .fill_rect = .{ .rect = .{ .x = rect.x + (rect.width - knob) * pct, .y = rect.y + (rect.height - knob) / 2, .width = knob, .height = knob }, .radius = knob / 2, .color = raster.Color.white } });
             try out.append(.{ .stroke_rect = .{ .rect = .{ .x = rect.x + (rect.width - knob) * pct, .y = rect.y + (rect.height - knob) / 2, .width = knob, .height = knob }, .radius = knob / 2, .width = 1, .color = raster.Color{ .r = 120, .g = 128, .b = 140 } } });
         },
-        .skeleton => try out.append(.{ .fill_rect = .{ .rect = rect, .radius = node.radius, .color = node.color_fill orelse raster.Color{ .r = 200, .g = 205, .b = 212 } } }),
+        .skeleton => try out.append(.{ .fill_rect = .{ .rect = rect, .radius = node.radius, .color = fill_c orelse raster.Color{ .r = 200, .g = 205, .b = 212 } } }),
     }
     for (node.children.items) |child| try emitTree(scene, boxes, child, out);
 }
 
-fn appendText(out: *std.array_list.Managed(DrawCommand), rect: raster.Rect, text: []const u8, node: Node) !void {
+fn appendText(out: *std.array_list.Managed(DrawCommand), rect: raster.Rect, text: []const u8, node: Node, text_c: ?raster.Color) !void {
     if (text.len == 0) return;
     try out.append(.{ .text = .{
         .x = rect.x + node.style.padding.left,
         .y = rect.y + node.style.padding.top,
         .text = text,
         .size = node.font_size,
-        .color = node.color_text orelse raster.Color.black,
+        .color = text_c orelse raster.Color.black,
     } });
 }
 
@@ -477,6 +483,8 @@ fn buildA11y(a: std.mem.Allocator, scene: *const Scene, boxes: []const layout.Bo
 /// Contract adapter: call from a view with `ui` bound to `Adapter(Scene)`.
 pub fn Adapter(comptime Ctx: type) type {
     return struct {
+        pub const UiOptions = @import("shadcn").UiOptions;
+        pub const mergeOptions = @import("shadcn").mergeOptions;
         pub const caps = .{
             .layout_stack = true,
             .layout_row = true,
@@ -492,32 +500,32 @@ pub fn Adapter(comptime Ctx: type) type {
             .feedback_skeleton = true,
         };
 
-        pub fn column(c: *Ctx, opts: anytype) Box {
+        pub fn column(c: *Ctx, opts: UiOptions) Box {
             return .{ .scene = c, .index = begin(c, .group, .column, opts) };
         }
 
-        pub fn row(c: *Ctx, opts: anytype) Box {
+        pub fn row(c: *Ctx, opts: UiOptions) Box {
             return .{ .scene = c, .index = begin(c, .group, .row, opts) };
         }
 
-        pub fn text(c: *Ctx, str: []const u8, opts: anytype) void {
+        pub fn text(c: *Ctx, str: []const u8, opts: UiOptions) void {
             _ = c.leaf(.text, str, opts) catch c.addFailed();
         }
 
-        pub fn button(c: *Ctx, title: []const u8, opts: anytype) bool {
+        pub fn button(c: *Ctx, title: []const u8, opts: UiOptions) bool {
             _ = c.leaf(.button, title, opts) catch c.addFailed();
             return false;
         }
 
-        pub fn textEntry(c: *Ctx, buffer: []u8, opts: anytype) void {
+        pub fn textEntry(c: *Ctx, buffer: []u8, opts: UiOptions) void {
             addInput(c, .text_entry, buffer, opts);
         }
 
-        pub fn textArea(c: *Ctx, buffer: []u8, opts: anytype) void {
+        pub fn textArea(c: *Ctx, buffer: []u8, opts: UiOptions) void {
             addInput(c, .text_area, buffer, opts);
         }
 
-        pub fn checkbox(c: *Ctx, title: []const u8, value: *bool, opts: anytype) bool {
+        pub fn checkbox(c: *Ctx, title: []const u8, value: *bool, opts: UiOptions) bool {
             const idx = c.leaf(.checkbox, title, opts) catch {
                 c.addFailed();
                 return false;
@@ -526,7 +534,7 @@ pub fn Adapter(comptime Ctx: type) type {
             return false;
         }
 
-        pub fn progress(c: *Ctx, value: f32, opts: anytype) void {
+        pub fn progress(c: *Ctx, value: f32, opts: UiOptions) void {
             const idx = c.leaf(.progress, "", opts) catch {
                 c.addFailed();
                 return;
@@ -534,11 +542,11 @@ pub fn Adapter(comptime Ctx: type) type {
             c.nodes.items[idx].number = std.math.clamp(value, 0, 1);
         }
 
-        pub fn divider(c: *Ctx, opts: anytype) void {
+        pub fn divider(c: *Ctx, opts: UiOptions) void {
             _ = c.leaf(.divider, "", opts) catch c.addFailed();
         }
 
-        pub fn slider(c: *Ctx, value: *f32, opts: anytype) bool {
+        pub fn slider(c: *Ctx, value: *f32, opts: UiOptions) bool {
             const idx = c.leaf(.slider, "", opts) catch {
                 c.addFailed();
                 return false;
@@ -547,7 +555,7 @@ pub fn Adapter(comptime Ctx: type) type {
             return false;
         }
 
-        pub fn toggle(c: *Ctx, label: []const u8, value: *bool, opts: anytype) bool {
+        pub fn toggle(c: *Ctx, label: []const u8, value: *bool, opts: UiOptions) bool {
             const idx = c.leaf(.toggle, label, opts) catch {
                 c.addFailed();
                 return false;
@@ -556,11 +564,11 @@ pub fn Adapter(comptime Ctx: type) type {
             return false;
         }
 
-        pub fn skeleton(c: *Ctx, opts: anytype) void {
+        pub fn skeleton(c: *Ctx, opts: UiOptions) void {
             _ = c.leaf(.skeleton, "", opts) catch c.addFailed();
         }
 
-        fn begin(c: *Ctx, role: Role, direction: layout.Direction, opts: anytype) u32 {
+        fn begin(c: *Ctx, role: Role, direction: layout.Direction, opts: UiOptions) u32 {
             const box = c.begin(role, direction, opts) catch {
                 c.addFailed();
                 return 0;
@@ -568,20 +576,10 @@ pub fn Adapter(comptime Ctx: type) type {
             return box.index;
         }
 
-        fn addInput(c: *Ctx, role: Role, buffer: []u8, opts: anytype) void {
+        fn addInput(c: *Ctx, role: Role, buffer: []u8, opts: UiOptions) void {
             const n = std.mem.indexOfScalar(u8, buffer, 0) orelse buffer.len;
             const value = buffer[0..n];
-            const placeholder = blk: {
-                if (comptime @hasField(@TypeOf(opts), "placeholder")) {
-                    const raw = opts.placeholder;
-                    if (comptime @typeInfo(@TypeOf(raw)) == .optional) {
-                        if (raw) |p| break :blk p;
-                    } else {
-                        break :blk raw;
-                    }
-                }
-                break :blk "";
-            };
+            const placeholder = opts.placeholder orelse "";
             const idx = c.leaf(role, if (placeholder.len != 0) placeholder else value, opts) catch {
                 c.addFailed();
                 return;
@@ -590,3 +588,126 @@ pub fn Adapter(comptime Ctx: type) type {
         }
     };
 }
+
+/// Focus manager (M8 WP 8.1, first slice): document-order focus traversal
+/// with wrapping, roving activation for radio-like groups, and container
+/// traps (Tab cycles inside a dialog/container subtree).
+pub const FocusManager = struct {
+    /// Scene-node indices in document order that are focusable.
+    order: []u32,
+    /// Position in `order` of the active element (index into order).
+    active: usize = 0,
+    /// Dismissable-layer stack (WP 8.1): container node indices.
+    layers: std.array_list.Managed(u32),
+    /// Active-index saved before each layer push (restored on pop).
+    saved: std.array_list.Managed(usize),
+
+    pub fn init(a: std.mem.Allocator, scene: *const Scene) !FocusManager {
+        var order = std.array_list.Managed(u32).init(a);
+        for (scene.nodes.items, 0..) |node, i| {
+            if (node.role.focusable()) try order.append(@intCast(i));
+        }
+        return .{
+            .order = try order.toOwnedSlice(),
+            .layers = std.array_list.Managed(u32).init(a),
+            .saved = std.array_list.Managed(usize).init(a),
+        };
+    }
+
+    pub fn deinit(self: *FocusManager, a: std.mem.Allocator) void {
+        a.free(self.order);
+        self.layers.deinit();
+        self.saved.deinit();
+    }
+
+    /// Typeahead: focus the next focusable whose label starts with `prefix`
+    /// (case-insensitive), searching from the current position and wrapping.
+    pub fn typeahead(self: *FocusManager, scene: *const Scene, prefix: []const u8) ?u32 {
+        if (self.order.len == 0 or prefix.len == 0) return null;
+        var steps: usize = 1;
+        while (steps <= self.order.len) : (steps += 1) {
+            const idx = (self.active + steps) % self.order.len;
+            const node = scene.nodes.items[self.order[idx]];
+            if (node.label.len >= prefix.len and std.ascii.eqlIgnoreCase(node.label[0..prefix.len], prefix)) {
+                self.active = idx;
+                return self.current();
+            }
+        }
+        return null;
+    }
+
+    /// Push a dismissable layer rooted at `container` (dialog/popover):
+    /// saves focus and moves into the container's first focusable.
+    pub fn pushLayer(self: *FocusManager, scene: *const Scene, container: u32) !?u32 {
+        try self.saved.append(self.active);
+        try self.layers.append(container);
+        return self.nextIn(scene, container);
+    }
+
+    /// Pop the top layer, restoring the focus saved when it was pushed.
+    pub fn popLayer(self: *FocusManager) ?u32 {
+        _ = self.layers.pop() orelse return null;
+        if (self.saved.pop()) |saved_active| {
+            if (saved_active < self.order.len) self.active = saved_active;
+        }
+        return self.current();
+    }
+
+    pub fn current(self: *const FocusManager) ?u32 {
+        if (self.order.len == 0) return null;
+        return self.order[self.active];
+    }
+
+    pub fn next(self: *FocusManager) ?u32 {
+        if (self.order.len == 0) return null;
+        self.active = (self.active + 1) % self.order.len;
+        return self.current();
+    }
+
+    pub fn prev(self: *FocusManager) ?u32 {
+        if (self.order.len == 0) return null;
+        self.active = (self.active + self.order.len - 1) % self.order.len;
+        return self.current();
+    }
+
+    /// Roving activation: focus the element at `order_index` (radio groups,
+    /// listboxes). Returns the scene node index.
+    pub fn activate(self: *FocusManager, order_index: usize) ?u32 {
+        if (order_index >= self.order.len) return null;
+        self.active = order_index;
+        return self.current();
+    }
+
+    /// Next focusable strictly inside `container` (a scene node), wrapping
+    /// within the container — the dialog focus trap. Falls back to the
+    /// container's first focusable descendant.
+    pub fn nextIn(self: *FocusManager, scene: *const Scene, container: u32) ?u32 {
+        if (self.order.len == 0) return null;
+        const inside = struct {
+            fn f(sc: *const Scene, root: u32, node: u32) bool {
+                if (root == node) return true;
+                for (sc.nodes.items[root].children.items) |child| {
+                    if (f(sc, child, node)) return true;
+                }
+                return false;
+            }
+        }.f;
+        var steps: usize = 0;
+        while (steps < self.order.len) : (steps += 1) {
+            _ = self.next();
+            if (inside(scene, container, self.current().?)) return self.current();
+        }
+        return null;
+    }
+
+    /// Sync `focused` flags across the scene to match the active element.
+    pub fn apply(self: *FocusManager, scene: *Scene) void {
+        const cur = self.current();
+        for (scene.nodes.items) |*node| {
+            node.focused = false;
+        }
+        if (cur) |idx| {
+            if (idx < scene.nodes.items.len) scene.nodes.items[idx].focused = true;
+        }
+    }
+};

@@ -4,8 +4,10 @@ pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
         defer b_0.end();
         ctx.Heading(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 18217912402696439855))), .size = 2, .text = "Input Demo" });
         ctx.Caption(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 6183458921866126345))), .text = "Type in the field, value persists across frames." });
-        ctx.Input(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 17589080025690454920))), .buffer = &ctx.name, .placeholder = "Your name" });
-        ctx.Input(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 9971766115697233951))), .buffer = &ctx.email, .placeholder = "you@example.com" });
+        ctx.Label(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 17589080025690454920))), .text = "Name" });
+        ctx.Input(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 9971766115697233951))), .buffer = &ctx.name, .placeholder = "Your name" });
+        ctx.Label(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 9303497053097699414))), .text = "Email" });
+        ctx.Input(ui, c, .{ .id_extra = @as(usize, @truncate(@as(u64, 18425610912889155800))), .buffer = &ctx.email, .placeholder = "you@example.com" });
     }
 }
 

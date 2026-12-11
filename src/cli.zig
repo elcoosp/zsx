@@ -25,6 +25,9 @@ const lsp = @import("rt/lsp.zig");
 const doc = @import("rt/doc.zig");
 const watch = @import("rt/watch.zig");
 const fmt = checker.fmt;
+const hir = @import("rt/hir.zig");
+const inspector = @import("rt/inspector.zig");
+const web_mod = @import("rt/web.zig");
 
 const max_file_bytes = 10 * 1024 * 1024;
 
@@ -57,16 +60,19 @@ pub fn main(init: std.process.Init) !void {
         return runCheck(init, args[2..]);
     }
     if (std.mem.eql(u8, cmd, "watch")) {
-        return runWatch(init, args[2..]);
+        return runWatch(init, args[2..], false);
     }
     if (std.mem.eql(u8, cmd, "migrate")) {
         return runMigrate(init, args[2..]);
+    }
+    if (std.mem.eql(u8, cmd, "dev")) {
+        return runWatch(init, args[2..], true);
     }
     if (std.mem.eql(u8, cmd, "build")) {
         return runBuild(init, args[2..]);
     }
     if (std.mem.eql(u8, cmd, "doctor")) {
-        return runDoctor(init);
+        return runDoctor(init, args[2..]);
     }
     if (std.mem.eql(u8, cmd, "init")) {
         return runInit(init, args[2..]);
@@ -76,6 +82,12 @@ pub fn main(init: std.process.Init) !void {
     }
     if (std.mem.eql(u8, cmd, "lsp")) {
         return lsp.run(init);
+    }
+    if (std.mem.eql(u8, cmd, "inspect")) {
+        return runInspect(init, args[2..]);
+    }
+    if (std.mem.eql(u8, cmd, "web")) {
+        return runWeb(init, args[2..]);
     }
     if (std.mem.eql(u8, cmd, "doc")) {
         return runDoc(init, args[2..]);
@@ -99,14 +111,19 @@ pub const help_text =
     \\                                     --cost-budget N fails when the score > N
     \\                                     --format json prints machine-readable
     \\                                     diagnostics (stdout) instead of code frames
+    \\  dev [paths...]                     watch + rebuild (zig build) on change
     \\  watch [paths...]                   re-run check when .zsx files change
     \\                                     --interval MS poll period (default 500)
     \\                                     --once check once and exit
     \\  migrate [--check|--write] [paths...]  rewrite legacy markup (on_click=, {{endif}})
     \\  build [zig-build-args...]          run `zig build` and map cache diagnostics to .zsx
     \\  doctor                             check Zig, ZLS, SDL3 and editor setup
+    \\  inspect [paths...]                dump HIR + a11y trees with source spans
+    \\  web build [--report] [--max-gzip-kb N] build + size report (dist/)
+    \\  web dev                            watch + rebuild on change
+    \\  web serve [--port N] [dir]         static file server for dist/
     \\  doc [Component]                    list components or show one component's props/slots
-    \\  init [dir] [--template app|lib|web] create a project from the local checkout
+    \\  init [dir] [--template app|lib|web|backend] create a project from the local checkout
     \\         [--force]
     \\  explain ZSX0xxx                    print the docs page for a diagnostic code
     \\  lsp                                run the language server over stdio
@@ -120,6 +137,178 @@ fn printHelp() void {
 
 /// `zsx doc [Component]`: component reference generated from the same registry
 /// the checker uses, so docs and validation cannot drift.
+/// `zsx inspect [paths...]`: devtools-lite tree dump (WP 9.3 first slice):
+/// per file, the HIR dump (spans/ids/deps) followed by the a11y tree.
+fn runInspect(init: std.process.Init, rest: []const []const u8) !void {
+    const a = init.arena.allocator();
+    const io = init.io;
+    const dir = std.Io.Dir.cwd();
+    // Socket mode (WP 9.3): `zsx inspect --socket <port> <file>` serves
+    // line-delimited JSON commands ({"cmd":"tree"|"a11y"|"profile"}).
+    for (rest, 0..) |arg, ai| {
+        if (std.mem.eql(u8, arg, "--socket")) {
+            if (ai + 1 >= rest.len) {
+                try stderr(io, "zsx inspect: --socket needs a port\n");
+                std.process.exit(2);
+            }
+            const port = std.fmt.parseInt(u16, rest[ai + 1], 10) catch {
+                try stderr(io, "zsx inspect: invalid --socket port\n");
+                std.process.exit(2);
+            };
+            const file = if (ai + 2 < rest.len) rest[ai + 2] else "src/views/playground.zsx";
+            const src = dir.readFileAlloc(io, file, a, .limited(max_file_bytes)) catch {
+                try stderr(io, try std.fmt.allocPrint(a, "zsx inspect: cannot read {s}\n", .{file}));
+                std.process.exit(2);
+            };
+            const blocks = checker.preprocess.findBlocks(a, src) catch &.{};
+            const markup = if (blocks.len > 0 and blocks[0].closed) src[blocks[0].start + 5 .. blocks[0].end - 1] else "";
+            var addr = try std.Io.net.IpAddress.parse("127.0.0.1", port);
+            var server = try addr.listen(io, .{ .reuse_address = true });
+            defer server.deinit(io);
+            try stdout(io, try std.fmt.allocPrint(a, "zsx inspect: socket on 127.0.0.1:{d} serving {s}\n", .{ port, file }));
+            while (true) {
+                var stream = server.accept(io) catch continue;
+                defer stream.close(io);
+                var rbuf: [8192]u8 = undefined;
+                var reader = stream.reader(io, &rbuf);
+                var wbuf: [16384]u8 = undefined;
+                var writer = stream.writer(io, &wbuf);
+                while (true) {
+                    const maybe_line = reader.interface.takeDelimiter('\n') catch break;
+                    const line = maybe_line orelse break;
+                    const resp = inspector.handle(a, markup, file, line) catch {
+                        try writer.interface.writeAll("{\"ok\":false,\"body\":\"internal error\"}\n");
+                        try writer.interface.flush();
+                        continue;
+                    };
+                    var body = std.array_list.Managed(u8).init(a);
+                    for (resp.body) |ch| {
+                        if (ch == '\n') try body.appendSlice("\\n") else if (ch == '"') try body.appendSlice("\\\"") else try body.append(ch);
+                    }
+                    try writer.interface.writeAll(try std.fmt.allocPrint(a, "{{\"ok\":{s},\"body\":\"{s}\"}}\n", .{ if (resp.ok) "true" else "false", body.items }));
+                    try writer.interface.flush();
+                }
+            }
+            return;
+        }
+    }
+    var paths = std.array_list.Managed([]const u8).init(a);
+    if (rest.len == 0) {
+        try collectZsxFiles(a, io, dir, &paths);
+    } else {
+        try paths.appendSlice(rest);
+    }
+    std.mem.sort([]const u8, paths.items, {}, lessThanStr);
+    for (paths.items) |path| {
+        const src = dir.readFileAlloc(io, path, a, .limited(max_file_bytes)) catch |e| {
+            try stderr(io, try std.fmt.allocPrint(a, "zsx inspect: cannot read {s}: {s}\n", .{ path, @errorName(e) }));
+            continue;
+        };
+        const blocks = checker.preprocess.findBlocks(a, src) catch continue;
+        for (blocks, 0..) |blk, bi| {
+            if (!blk.closed) continue;
+            const markup = src[blk.start + 5 .. blk.end - 1];
+            const view = hir.buildMarkup(a, markup, path, bi) catch continue;
+            try stdout(io, try hir.dump(a, view));
+            const tree = checker.a11y.build(a, view) catch continue;
+            try stdout(io, "a11y:\n");
+            try stdout(io, try tree.dump(a));
+        }
+    }
+}
+
+/// `zsx web build [--report] [--max-gzip-kb N]`: run the project's default
+/// `zig build`, then report `dist/` sizes (WP 7.10 budgets; WP 7.7 dev is
+/// `zsx web dev` = the watch/rebuild loop in the project dir).
+fn runWeb(init: std.process.Init, rest: []const []const u8) !void {
+    const a = init.arena.allocator();
+    const io = init.io;
+    var report = false;
+    var max_kb: ?usize = null;
+    var i: usize = 0;
+    var sub: []const u8 = "";
+    while (i < rest.len) : (i += 1) {
+        const arg = rest[i];
+        if (std.mem.eql(u8, arg, "build") or std.mem.eql(u8, arg, "dev") or std.mem.eql(u8, arg, "serve")) {
+            sub = arg;
+        } else if (std.mem.eql(u8, arg, "--report")) {
+            report = true;
+        } else if (std.mem.eql(u8, arg, "--port")) {
+            i += 1; // value consumed by the serve branch below
+            if (i >= rest.len) {
+                try stderr(io, "zsx web: --port needs a value\n");
+                std.process.exit(2);
+            }
+        } else if (std.mem.eql(u8, arg, "--max-gzip-kb")) {
+            i += 1;
+            if (i >= rest.len) {
+                try stderr(io, "zsx web: --max-gzip-kb needs a value\n");
+                std.process.exit(2);
+            }
+            max_kb = std.fmt.parseInt(usize, rest[i], 10) catch {
+                try stderr(io, "zsx web: invalid --max-gzip-kb value\n");
+                std.process.exit(2);
+            };
+        } else if (std.mem.eql(u8, sub, "serve")) {
+            // positional serve root, consumed by the serve branch below
+        } else {
+            try stderr(io, try std.fmt.allocPrint(a, "zsx web: unknown arg '{s}'\n", .{arg}));
+            std.process.exit(2);
+        }
+    }
+    if (sub.len == 0) sub = "build";
+    if (std.mem.eql(u8, sub, "dev")) {
+        return runWatch(init, rest, true);
+    }
+    if (std.mem.eql(u8, sub, "serve")) {
+        var port: u16 = 8137;
+        var serve_root: []const u8 = "dist";
+        var j: usize = 0;
+        while (j < rest.len) : (j += 1) {
+            const arg = rest[j];
+            if (std.mem.eql(u8, arg, "--port")) {
+                j += 1;
+                if (j >= rest.len) {
+                    try stderr(io, "zsx web: --port needs a value\n");
+                    std.process.exit(2);
+                }
+                port = std.fmt.parseInt(u16, rest[j], 10) catch {
+                    try stderr(io, "zsx web: invalid --port value\n");
+                    std.process.exit(2);
+                };
+            } else if (!std.mem.startsWith(u8, arg, "-") and !std.mem.eql(u8, arg, "serve")) {
+                serve_root = arg;
+            }
+        }
+        try stdout(io, try std.fmt.allocPrint(a, "zsx web: serving {s} on http://127.0.0.1:{d}\n", .{ serve_root, port }));
+        try web_mod.serve(io, a, serve_root, port);
+        return;
+    }
+    const code = try runZigBuildOnce(init, &.{});
+    if (code != 0) std.process.exit(code);
+    if (!report and max_kb == null) return;
+    // Size report over dist/ (stored-deflate estimate ≈ gzip for text assets).
+    const dist = std.Io.Dir.cwd().openDir(io, "dist", .{ .iterate = true }) catch {
+        try stdout(io, "zsx web: no dist/ directory to report on\n");
+        return;
+    };
+    var walker = dist.iterate();
+    var total: usize = 0;
+    while (try walker.next(io)) |entry| {
+        if (entry.kind != .file) continue;
+        const data = dist.readFileAlloc(io, entry.name, a, .limited(64 * 1024 * 1024)) catch continue;
+        total += data.len;
+        try stdout(io, try std.fmt.allocPrint(a, "zsx web: dist/{s} {d} bytes\n", .{ entry.name, data.len }));
+    }
+    try stdout(io, try std.fmt.allocPrint(a, "zsx web: dist total {d} bytes ({d:.1} KiB)\n", .{ total, @as(f64, @floatFromInt(total)) / 1024.0 }));
+    if (max_kb) |kb| {
+        if (total > kb * 1024) {
+            try stderr(io, try std.fmt.allocPrint(a, "zsx web: budget exceeded: {d} KiB > {d} KiB\n", .{ total / 1024, kb }));
+            std.process.exit(1);
+        }
+    }
+}
+
 fn runDoc(init: std.process.Init, rest: []const []const u8) !void {
     const a = init.arena.allocator();
     const io = init.io;
@@ -352,7 +541,7 @@ fn runInit(init: std.process.Init, rest: []const []const u8) !void {
 /// `zsx doctor`: probe the local toolchain and report what is required for
 /// builds versus optional for editor/real-backend work. Exits 1 when a required
 /// check fails (currently: Zig missing or older than `doctor.min_zig`).
-fn runDoctor(init: std.process.Init) !void {
+fn runDoctor(init: std.process.Init, rest: []const []const u8) !void {
     const a = init.arena.allocator();
     const io = init.io;
     const dir = std.Io.Dir.cwd();
@@ -365,12 +554,28 @@ fn runDoctor(init: std.process.Init) !void {
     const report = try doctor.probe(a, io, version, paths.items.len);
     try stdout(io, try doctor.render(a, report));
     if (!report.ok()) std.process.exit(1);
+
+    for (rest) |arg| {
+        if (std.mem.eql(u8, arg, "--contributor")) {
+            try stdout(io, "zsx doctor: contributor checklist\n");
+            try stdout(io, "  zig build test && zig build check-meta && zig build golden && zig build bench-smoke\n");
+            try stdout(io, "  read AGENTS.md (work loop) + docs/STATE.md (current milestone)\n");
+            try stdout(io, "  small PRs, tests first, docs + CHANGELOG updated\n");
+        }
+    }
 }
 
 /// `zsx build`: thin wrapper around `zig build`. I1 keeps generated statements
 /// on their `.zsx` lines, so only the cache path needs swapping; a sibling
 /// `.zsxmap` supplies columns for hoisted/expression bodies.
 fn runBuild(init: std.process.Init, rest: []const []const u8) !void {
+    const code = try runZigBuildOnce(init, rest);
+    if (code != 0) std.process.exit(code);
+}
+
+/// Run `zig build [rest]` once with remapped diagnostics; returns exit code
+/// instead of exiting (shared by `zsx build` and the `zsx dev` loop, WP 9.2).
+fn runZigBuildOnce(init: std.process.Init, rest: []const []const u8) !u8 {
     const a = init.arena.allocator();
     const io = init.io;
 
@@ -382,16 +587,16 @@ fn runBuild(init: std.process.Init, rest: []const []const u8) !void {
     const res = std.process.run(a, io, .{ .argv = argv.items }) catch |e| {
         const msg = try std.fmt.allocPrint(a, "zsx build: cannot run zig: {s}\n", .{@errorName(e)});
         try stderr(io, msg);
-        std.process.exit(2);
+        return 2;
     };
     try stdout(io, res.stdout);
     const mapped = remap.rewriteDiagnostics(a, io, res.stderr) catch res.stderr;
     try stderr(io, mapped);
 
-    switch (res.term) {
-        .exited => |code| if (code != 0) std.process.exit(code),
-        else => std.process.exit(1),
-    }
+    return switch (res.term) {
+        .exited => |code| code,
+        else => 1,
+    };
 }
 
 /// Native `zsx migrate`: rewrite legacy markup to current syntax. Default is a
@@ -496,7 +701,8 @@ fn runMigrate(init: std.process.Init, rest: []const []const u8) !void {
 /// `zsx watch`: poll `.zsx` files and re-run `check` after every change.
 /// Portable content-hash polling avoids platform watcher APIs; `--once` makes
 /// the loop testable and CI-friendly.
-fn runWatch(init: std.process.Init, rest: []const []const u8) !void {
+fn runWatch(init: std.process.Init, rest: []const []const u8, dev_mode: bool) !void {
+    const watch_name = if (dev_mode) "zsx dev" else "zsx watch";
     const a = init.arena.allocator();
     const io = init.io;
     const dir = std.Io.Dir.cwd();
@@ -512,20 +718,20 @@ fn runWatch(init: std.process.Init, rest: []const []const u8) !void {
         } else if (std.mem.eql(u8, arg, "--interval")) {
             i += 1;
             if (i >= rest.len) {
-                try stdout(io, "zsx watch: --interval needs a value in milliseconds\n");
+                try stdout(io, try std.fmt.allocPrint(a, "{s}: --interval needs a value in milliseconds\n", .{watch_name}));
                 return;
             }
             interval_ms = std.fmt.parseInt(u64, rest[i], 10) catch {
-                const line = try std.fmt.allocPrint(a, "zsx watch: invalid --interval '{s}'\n", .{rest[i]});
+                const line = try std.fmt.allocPrint(a, "{s}: invalid --interval '{s}'\n", .{ watch_name, rest[i] });
                 try stdout(io, line);
                 return;
             };
             if (interval_ms == 0) {
-                try stdout(io, "zsx watch: --interval must be > 0\n");
+                try stdout(io, try std.fmt.allocPrint(a, "{s}: --interval must be > 0\n", .{watch_name}));
                 return;
             }
         } else if (std.mem.startsWith(u8, arg, "-") and arg.len > 1) {
-            const line = try std.fmt.allocPrint(a, "zsx watch: unknown flag '{s}'\n", .{arg});
+            const line = try std.fmt.allocPrint(a, "{s}: unknown flag '{s}'\n", .{ watch_name, arg });
             try stdout(io, line);
             return;
         } else {
@@ -551,7 +757,7 @@ fn runWatch(init: std.process.Init, rest: []const []const u8) !void {
         }
 
         if (paths.items.len == 0) {
-            if (first) try stdout(io, "zsx watch: no .zsx files found\n");
+            if (first) try stdout(io, try std.fmt.allocPrint(a, "{s}: no .zsx files found\n", .{watch_name}));
             first = false;
             if (once) return;
             try io.sleep(std.Io.Duration.fromMilliseconds(@intCast(interval_ms)), .awake);
@@ -561,11 +767,11 @@ fn runWatch(init: std.process.Init, rest: []const []const u8) !void {
         const current = try snapshot(ta, io, dir, paths.items);
         const changes = try watch.diff(ta, old, current);
         if (first) {
-            const line = try std.fmt.allocPrint(a, "zsx watch: watching {d} file(s), interval {d}ms\n", .{ current.len, interval_ms });
+            const line = try std.fmt.allocPrint(a, "{s}: watching {d} file(s), interval {d}ms\n", .{ watch_name, current.len, interval_ms });
             try stdout(io, line);
         } else if (changes.len != 0) {
             for (changes) |change| {
-                const line = try std.fmt.allocPrint(a, "zsx watch: {s} {s}\n", .{ @tagName(change.kind), change.path });
+                const line = try std.fmt.allocPrint(a, "{s}: {s} {s}\n", .{ watch_name, @tagName(change.kind), change.path });
                 try stdout(io, line);
             }
         }
@@ -575,8 +781,16 @@ fn runWatch(init: std.process.Init, rest: []const []const u8) !void {
             defer check_arena.deinit();
             var shadow = init;
             shadow.arena = &check_arena;
-            try runCheckMode(shadow, &.{}, false);
-            try stdout(io, "zsx watch: waiting for changes\n");
+            if (dev_mode) {
+                // ADR-0014 fallback (a): rebuild + restart; app state
+                // preservation across restarts is app-level (Persist files).
+                const code = try runZigBuildOnce(shadow, &.{});
+                const line = try std.fmt.allocPrint(a, "{s}: build {s} (exit {d})\n", .{ watch_name, if (code == 0) "ok" else "FAILED", code });
+                try stdout(io, line);
+            } else {
+                try runCheckMode(shadow, &.{}, false);
+            }
+            try stdout(io, try std.fmt.allocPrint(a, "{s}: waiting for changes\n", .{watch_name}));
         }
 
         freeEntries(init.gpa, old);
@@ -746,8 +960,8 @@ fn runCheckMode(init: std.process.Init, rest: []const []const u8, exit_on_failur
             };
             cost_total.merge(rep);
             if (explain_cost) {
-                const line = try std.fmt.allocPrint(a, "cost: {s} score={d} elements={d} components={d} attrs={d} expressions={d} events={d} depth={d} loops/ifs={d} control_depth={d} setEvalBranchQuota={d}\n", .{
-                    path, rep.score(), rep.elements, rep.components, rep.attrs, rep.expressions, rep.events, rep.max_depth, rep.control_flow, rep.max_control_depth, rep.set_eval_branch_quota,
+                const line = try std.fmt.allocPrint(a, "cost: {s} score={d} elements={d} components={d} attrs={d} expressions={d} events={d} depth={d} loops/ifs={d} control_depth={d} setEvalBranchQuota={d} static_ratio={d:.2} ({d}/{d} hir nodes static)\n", .{
+                    path, rep.score(), rep.elements, rep.components, rep.attrs, rep.expressions, rep.events, rep.max_depth, rep.control_flow, rep.max_control_depth, rep.set_eval_branch_quota, rep.staticRatio(), rep.hir_static, rep.hir_nodes,
                 });
                 try stderr(io, line);
             }
@@ -755,8 +969,8 @@ fn runCheckMode(init: std.process.Init, rest: []const []const u8, exit_on_failur
     }
 
     if (explain_cost) {
-        const line = try std.fmt.allocPrint(a, "cost: total score={d} elements={d} components={d} attrs={d} expressions={d} events={d} depth={d} loops/ifs={d} control_depth={d} setEvalBranchQuota={d}\n", .{
-            cost_total.score(), cost_total.elements, cost_total.components, cost_total.attrs, cost_total.expressions, cost_total.events, cost_total.max_depth, cost_total.control_flow, cost_total.max_control_depth, cost_total.set_eval_branch_quota,
+        const line = try std.fmt.allocPrint(a, "cost: total score={d} elements={d} components={d} attrs={d} expressions={d} events={d} depth={d} loops/ifs={d} control_depth={d} setEvalBranchQuota={d} static_ratio={d:.2} ({d}/{d} hir nodes static)\n", .{
+            cost_total.score(), cost_total.elements, cost_total.components, cost_total.attrs, cost_total.expressions, cost_total.events, cost_total.max_depth, cost_total.control_flow, cost_total.max_control_depth, cost_total.set_eval_branch_quota, cost_total.staticRatio(), cost_total.hir_static, cost_total.hir_nodes,
         });
         try stderr(io, line);
     }

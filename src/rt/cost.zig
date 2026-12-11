@@ -17,6 +17,7 @@
 const std = @import("std");
 const scan = @import("scan.zig");
 const lossless = @import("lossless.zig");
+const hir = @import("hir.zig");
 
 pub const Report = struct {
     elements: usize = 0,
@@ -28,6 +29,14 @@ pub const Report = struct {
     control_flow: usize = 0,
     max_control_depth: usize = 0,
     set_eval_branch_quota: usize = 0,
+    /// HIR totals (WP 7.2): nodes and statically-known nodes across blocks.
+    hir_nodes: usize = 0,
+    hir_static: usize = 0,
+
+    pub fn staticRatio(self: Report) f32 {
+        if (self.hir_nodes == 0) return 1;
+        return @as(f32, @floatFromInt(self.hir_static)) / @as(f32, @floatFromInt(self.hir_nodes));
+    }
 
     /// Deterministic weighted score used for budgets. Weights are relative,
     /// not milliseconds: components and nesting are what make generated types
@@ -54,6 +63,8 @@ pub const Report = struct {
         self.control_flow += other.control_flow;
         self.max_control_depth = @max(self.max_control_depth, other.max_control_depth);
         self.set_eval_branch_quota += other.set_eval_branch_quota;
+        self.hir_nodes += other.hir_nodes;
+        self.hir_static += other.hir_static;
     }
 };
 
@@ -95,10 +106,45 @@ pub fn analyze(a: std.mem.Allocator, source: []const u8) !Report {
         };
     }
 
+    // HIR static/dynamic classification (WP 7.2): build the HIR per block
+    // and count static vs dynamic nodes. Malformed blocks are the checker's
+    // job; cost analysis just skips them.
+    for (doc.blocks) |blk| {
+        const markup = doc.markup(blk);
+        const view = hir.buildMarkup(a, markup, "cost", 0) catch continue;
+        var counts = [_]usize{ 0, 0 };
+        countHir(view.root, &counts);
+        report.hir_nodes += counts[0];
+        report.hir_static += counts[1];
+    }
+
     // Token-based detection across the Zig parts (including markup
     // expressions is fine: `@setEvalBranchQuota` may legally appear there).
     report.set_eval_branch_quota = try countBuiltin(a, source, "@setEvalBranchQuota");
     return report;
+}
+
+fn countHir(node: hir.Node, counts: *[2]usize) void {
+    counts[0] += 1;
+    if (node.static) counts[1] += 1;
+    switch (node.kind) {
+        .intrinsic => |in| for (in.children) |c| countHir(c, counts),
+        .call => |call| for (call.slots) |slot| for (slot.body) |c| countHir(c, counts),
+        .fragment => |f| for (f.children) |c| countHir(c, counts),
+        .if_ => |f| {
+            for (f.branches) |br| for (br.body) |c| countHir(c, counts);
+            for (f.else_body) |c| countHir(c, counts);
+        },
+        .for_ => |f| {
+            for (f.body) |c| countHir(c, counts);
+            for (f.empty) |c| countHir(c, counts);
+        },
+        .switch_ => |sw| {
+            for (sw.cases) |c| for (c.body) |child| countHir(child, counts);
+            for (sw.default) |c| countHir(c, counts);
+        },
+        .text, .expr => {},
+    }
 }
 
 fn isComponent(tag: []const u8) bool {

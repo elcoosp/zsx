@@ -9,6 +9,8 @@ pub fn build(b: *std.Build) void {
     const update_golden = b.option(bool, "update-golden", "Rewrite spec/golden from the current views") orelse false;
     const fuzz_iterations = b.option(usize, "fuzz-iterations", "Iterations for `zig build fuzz`") orelse 20_000;
     const update_conformance = b.option(bool, "update-conformance", "Rewrite spec/conformance/report.json") orelse false;
+    const update_visual = b.option(bool, "update-visual", "Rewrite spec/visual baselines (review the diff!)") orelse false;
+    const update_api = b.option(bool, "update-api", "Rewrite api/v1.json inventory (review the diff!)") orelse false;
     const fuzz_seed = b.option(u64, "fuzz-seed", "PRNG seed for `zig build fuzz`") orelse 0x5eed_2a17;
 
     const zsx_files = zsx.discoverViews(b, "src/views", &.{});
@@ -41,6 +43,23 @@ pub fn build(b: *std.Build) void {
     hello_run.has_side_effects = true;
     b.step("example", "Run the hello example").dependOn(&hello_run.step);
 
+    const wasm_mod = b.createModule(.{
+        .root_source_file = b.path("src/wasm_hello.zig"),
+        .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }),
+        .optimize = .ReleaseSmall,
+    });
+    wasm_mod.export_symbol_names = &.{ "zsx_render_into", "zsx_render", "zsx_set_text", "zsx_buf_ptr", "zsx_memory_len" };
+    wasm_mod.addImport("shadcn", shadcn_mod);
+    const wasm_exe = b.addExecutable(.{ .name = "zsx-wasm-hello", .root_module = wasm_mod });
+    const wasm_install = b.addInstallArtifact(wasm_exe, .{});
+    b.step("example-wasm", "Build the wasm32 retained-render module (WP 7.5)").dependOn(&wasm_install.step);
+
+    const tui_hello_mod = b.createModule(.{ .root_source_file = b.path("src/tui_hello.zig"), .target = target, .optimize = optimize });
+    tui_hello_mod.addImport("shadcn", shadcn_mod);
+    const tui_hello_run = b.addRunArtifact(b.addExecutable(.{ .name = "zsx-tui-hello", .root_module = tui_hello_mod }));
+    tui_hello_run.has_side_effects = true;
+    b.step("example-tui", "Run the TUI showcase (prints one ANSI frame)").dependOn(&tui_hello_run.step);
+
     const nanoui_hello_mod = b.createModule(.{ .root_source_file = b.path("src/nanoui_hello.zig"), .target = target, .optimize = optimize });
     nanoui_hello_mod.addImport("shadcn", shadcn_mod);
     for (views) |v| nanoui_hello_mod.addImport(v.name, v.module);
@@ -71,6 +90,14 @@ pub fn build(b: *std.Build) void {
         const install_release = b.addInstallArtifact(b.addExecutable(.{ .name = "zsx-hello-dvui-release", .root_module = release_mod }), .{});
         b.step("build-app-dvui-release", "Build DVUI binary, ReleaseSafe").dependOn(&install_release.step);
 
+        const small_mod = b.createModule(.{ .root_source_file = b.path("src/hello_dvui.zig"), .target = target, .optimize = .ReleaseSmall });
+        small_mod.addImport("dvui", dvui.module("dvui_sdl3"));
+        small_mod.addImport("sdl-backend", dvui.module("sdl3"));
+        small_mod.addImport("shadcn", shadcn_mod);
+        for (views) |v| small_mod.addImport(v.name, v.module);
+        const install_small = b.addInstallArtifact(b.addExecutable(.{ .name = "zsx-hello-dvui-small", .root_module = small_mod }), .{});
+        b.step("build-app-dvui-small", "Build DVUI binary, ReleaseSmall (binary-size diet, WP 10.7)").dependOn(&install_small.step);
+
         const nanoui = b.dependency("nanoui", .{ .target = target, .optimize = optimize });
         const real_nanoui_mod = b.createModule(.{ .root_source_file = b.path("src/hello_nanoui.zig"), .target = target, .optimize = optimize, .link_libc = true });
         real_nanoui_mod.addImport("nanoui", nanoui.module("nanoui"));
@@ -79,6 +106,14 @@ pub fn build(b: *std.Build) void {
         const real_nanoui_exe = b.addExecutable(.{ .name = "zsx-hello-nanoui", .root_module = real_nanoui_mod });
         const install_real_nanoui = b.addInstallArtifact(real_nanoui_exe, .{});
         b.step("build-app-nanoui", "Build the real nanoui app").dependOn(&install_real_nanoui.step);
+
+        const raylib_dep = b.dependency("raylib_zig", .{ .target = target, .optimize = optimize });
+        const raylib_hello_mod = b.createModule(.{ .root_source_file = b.path("src/raylib_hello.zig"), .target = target, .optimize = optimize });
+        raylib_hello_mod.addImport("raylib", raylib_dep.module("raylib"));
+        raylib_hello_mod.addImport("shadcn", shadcn_mod);
+        for (views) |v| raylib_hello_mod.addImport(v.name, v.module);
+        const install_raylib = b.addInstallArtifact(b.addExecutable(.{ .name = "zsx-raylib-hello", .root_module = raylib_hello_mod }), .{});
+        b.step("build-app-raylib", "Build raylib binary (real backend)").dependOn(&install_raylib.step);
 
         const build_all_step = b.step("build-all", "Build both real binaries");
         build_all_step.dependOn(&install_real.step);
@@ -141,11 +176,13 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
         .optimize = .ReleaseFast,
     });
+    preprocess_mod.addImport("shadcn", shadcn_mod);
     const checker_mod = b.createModule(.{
         .root_source_file = b.path("src/rt/checker.zig"),
         .target = b.graph.host,
         .optimize = .ReleaseFast,
     });
+    checker_mod.addImport("shadcn", shadcn_mod);
     const golden_mod = b.createModule(.{
         .root_source_file = b.path("tools/golden.zig"),
         .target = b.graph.host,
@@ -170,6 +207,7 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
         .optimize = .ReleaseFast,
     });
+    hir_golden_mod.addImport("shadcn", shadcn_mod);
     const hir_golden_exe = b.addExecutable(.{ .name = "zsx-hir-golden", .root_module = hir_golden_mod });
     const run_hir_golden = b.addRunArtifact(hir_golden_exe);
     run_hir_golden.setCwd(b.path("."));
@@ -207,6 +245,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    conformance_shim.addImport("shadcn", shadcn_mod);
     conformance_tool.addImport("zsx_conformance", conformance_shim);
     const conformance_exe = b.addExecutable(.{ .name = "zsx-conformance", .root_module = conformance_tool });
     const run_conformance = b.addRunArtifact(conformance_exe);
@@ -217,11 +256,82 @@ pub fn build(b: *std.Build) void {
     run_conformance.has_side_effects = true;
     b.step("conformance", "Run backend conformance + compare spec/conformance/report.json").dependOn(&run_conformance.step);
 
+    const run_support_matrix = b.addRunArtifact(conformance_exe);
+    run_support_matrix.setCwd(b.path("."));
+    run_support_matrix.addArg("--root");
+    run_support_matrix.addArg(".");
+    run_support_matrix.addArg("--support-matrix");
+    run_support_matrix.addArg("--update");
+    run_support_matrix.has_side_effects = true;
+    b.step("support-matrix", "Regenerate docs/support-matrix.md from the conformance report").dependOn(&run_support_matrix.step);
+
+    const visual_shim = b.createModule(.{
+        .root_source_file = b.path("src/visual.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    visual_shim.addImport("shadcn", shadcn_mod);
+    const visual_tool = b.createModule(.{
+        .root_source_file = b.path("tools/visual.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    visual_tool.addImport("zsx_visual", visual_shim);
+    const visual_exe = b.addExecutable(.{ .name = "zsx-visual", .root_module = visual_tool });
+    const run_visual = b.addRunArtifact(visual_exe);
+    run_visual.setCwd(b.path("."));
+    run_visual.addArg("--root");
+    run_visual.addArg(".");
+    if (update_visual) run_visual.addArg("--update");
+    run_visual.has_side_effects = true;
+    b.step("visual", "Visual regression: diff headless renders vs spec/visual baselines").dependOn(&run_visual.step);
+
+    const gen_tables_exe = b.addExecutable(.{
+        .name = "zsx-gen-style-tables",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/gen_style_tables.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_gen_tables = b.addRunArtifact(gen_tables_exe);
+    run_gen_tables.setCwd(b.path("."));
+    run_gen_tables.has_side_effects = true;
+    b.step("gen-style-tables", "Regenerate src/lib/style_tables.zig (deterministic; review the diff)").dependOn(&run_gen_tables.step);
+
+    const api_exe = b.addExecutable(.{
+        .name = "zsx-api-inventory",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/api_inventory.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_api = b.addRunArtifact(api_exe);
+    run_api.setCwd(b.path("."));
+    if (update_api) run_api.addArg("--update");
+    run_api.has_side_effects = true;
+    b.step("api-diff", "Diff public API inventory against api/v1.json").dependOn(&run_api.step);
+
+    const bench_dash_exe = b.addExecutable(.{
+        .name = "zsx-bench-dashboard",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/bench_dashboard.zig"),
+            .target = target,
+            .optimize = optimize,
+        }),
+    });
+    const run_bench_dash = b.addRunArtifact(bench_dash_exe);
+    run_bench_dash.setCwd(b.path("."));
+    run_bench_dash.has_side_effects = true;
+    b.step("bench-dashboard", "Render bench/dashboard.html from bench/baseline.json").dependOn(&run_bench_dash.step);
+
     const fuzz_mod = b.createModule(.{
         .root_source_file = b.path("src/rt/fuzz.zig"),
         .target = b.graph.host,
         .optimize = .ReleaseSafe,
     });
+    fuzz_mod.addImport("shadcn", shadcn_mod);
     const fuzz_exe = b.addExecutable(.{
         .name = "zsx-fuzz",
         .root_module = b.createModule(.{
@@ -245,6 +355,7 @@ pub fn build(b: *std.Build) void {
         .target = target,
         .optimize = optimize,
     });
+    cli_mod.addImport("shadcn", shadcn_mod);
     const cli_exe = b.addExecutable(.{ .name = "zsx", .root_module = cli_mod });
     const install_cli = b.addInstallArtifact(cli_exe, .{});
     b.getInstallStep().dependOn(&install_cli.step);

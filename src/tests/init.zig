@@ -51,3 +51,18 @@ test "init: web plan renders through the html adapter" {
     try std.testing.expect(find(files, "src/stub.zig") != null);
     try std.testing.expect(find(files, "src/views/home.zsx") != null);
 }
+
+test "init: backend plan carries the authoring kit" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try std.testing.expectEqual(init_mod.Kind.backend, init_mod.parseKind("backend").?);
+    const files = try init_mod.plan(a, .backend, "../..");
+    try std.testing.expectEqual(@as(usize, 5), files.len);
+    const backend = find(files, "src/backend.zig").?;
+    try std.testing.expect(std.mem.indexOf(u8, backend.contents, "pub const caps") != null);
+    try std.testing.expect(std.mem.indexOf(u8, backend.contents, "verifyBackend") != null);
+    const build = find(files, "build.zig").?;
+    try std.testing.expect(std.mem.indexOf(u8, build.contents, "../../src/lib/shadcn.zig") != null);
+    try std.testing.expect(find(files, "README.md") != null);
+}

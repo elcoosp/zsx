@@ -95,6 +95,19 @@ const Emitter = struct {
     emit_markers: bool = false,
     /// Unique suffix for local state types emitted inside the view body.
     local_seq: usize = 0,
+    /// Style interning (WP 5.8): distinct non-trivial styles by serialized
+    /// key, emitted once into a per-block generic table.
+    intern_map: std.StringHashMap(usize),
+    intern_styles: std.array_list.Managed(style.Style),
+    /// Occurrence counts from a pre-walk: only styles used at least twice
+    /// are interned (single-use styles stay inline — cheaper in binary).
+    intern_counts: std.StringHashMap(usize),
+    /// Retained strategy (WP 7.4): emit `bindText` registrations for
+    /// `.get()` holes and reject component elements (node indices would
+    /// not be predictable across factory boundaries).
+    retained: bool = false,
+    /// Scene-node creation counter mirroring execution order (root = 0).
+    node_counter: usize = 1,
 
     fn init(a: std.mem.Allocator, src_key: []const u8, block_index: usize) Emitter {
         return .{
@@ -102,10 +115,63 @@ const Emitter = struct {
             .src_key = src_key,
             .block_index = block_index,
             .preamble = std.array_list.Managed(u8).init(a),
+            .intern_map = std.StringHashMap(usize).init(a),
+            .intern_styles = std.array_list.Managed(style.Style).init(a),
+            .intern_counts = std.StringHashMap(usize).init(a),
         };
     }
     fn deinit(self: *Emitter) void {
         self.preamble.deinit();
+        self.intern_map.deinit();
+        self.intern_styles.deinit();
+        self.intern_counts.deinit();
+    }
+
+    fn collectCounts(self: *Emitter, el: ast.Element) void {
+        if (std.mem.eql(u8, el.tag, "column") or std.mem.eql(u8, el.tag, "row") or std.mem.eql(u8, el.tag, "label") or std.mem.eql(u8, el.tag, "button")) {
+            if (style.styleFrom(el)) |st| {
+                if (!styleIsEmpty(st)) {
+                    const key = std.fmt.allocPrint(self.a, "{any}", .{st}) catch "";
+                    if (self.intern_counts.getPtr(key)) |n| {
+                        n.* += 1;
+                    } else {
+                        self.intern_counts.put(key, 1) catch {};
+                    }
+                }
+            } else |_| {}
+        }
+        for (el.children) |child| switch (child) {
+            .element => |c| self.collectCounts(c),
+            else => {},
+        };
+    }
+
+    fn styleIsEmpty(s: style.Style) bool {
+        if (s.background != null or s.hover_background != null or s.foreground != null) return false;
+        if (s.padding != null or s.margin != null or s.radius != null or s.gap != null) return false;
+        if (s.width != null or s.height != null or s.min_width != null or s.max_width != null or s.min_height != null or s.max_height != null) return false;
+        if (s.font_size != null or s.font_weight != null or s.expand != null) return false;
+        if (s.align_items != null or s.justify_content != null or s.flex_grow != null or s.direction != null) return false;
+        if (s.position != null or s.top != null or s.right != null or s.bottom != null or s.left != null or s.z_index != null) return false;
+        if (s.opacity != null or s.border_width != null or s.border_color != null) return false;
+        if (s.overflow != null or s.overflow_x != null or s.overflow_y != null or s.shadow != null) return false;
+        if (s.grid_cols != null or s.grid_rows != null or s.aspect_ratio != null) return false;
+        if (s.background_token != null or s.foreground_token != null or s.border_color_token != null or s.font_family != null) return false;
+        if (s.group) return false;
+        for (s.layers) |l| if (l != null) return false;
+        return true;
+    }
+
+    /// Append the intern table declaration to the preamble (once, at block
+    /// finalization). Entries are exactly the styles call sites referenced.
+    fn finishPreamble(self: *Emitter, root: ast.Element) !void {
+        if (self.intern_styles.items.len == 0) return;
+        try self.preamble.appendSlice("fn ZsxStyleTable(comptime U: type) type { return struct { pub const table = [_]U.UiOptions{");
+        for (self.intern_styles.items) |st| {
+            const lit = try self.inlineLiteral(st, root, 0, &.{}, false);
+            try self.preamble.print("{s},", .{lit});
+        }
+        try self.preamble.appendSlice("}; }; }\n");
     }
 
     fn srcOff(self: *const Emitter, bytes: []const u8) usize {
@@ -234,6 +300,31 @@ const Emitter = struct {
         const buf = try self.a.alloc(u8, n);
         @memset(buf, ' ');
         return buf;
+    }
+
+    /// If `el` (label/button) has exactly one non-whitespace child which is
+    /// an expression ending in `.get()`, return the signal base expression.
+    fn signalBase(el: ast.Element) ?[]const u8 {
+        var found: ?[]const u8 = null;
+        for (el.children) |c| switch (c) {
+            .text => |t| if (!isWhitespaceOnly(t)) return null,
+            .expression => |e| {
+                const trimmed = std.mem.trim(u8, e, " \t\r\n");
+                if (!std.mem.endsWith(u8, trimmed, ".get()")) return null;
+                if (found != null) return null;
+                found = trimmed[0 .. trimmed.len - ".get()".len];
+            },
+            .element => return null,
+        };
+        return found;
+    }
+
+    fn retainedBind(self: *Emitter, out: *std.array_list.Managed(u8), indent: []const u8, el: ast.Element, base_id: usize, loops: []const Loop) !void {
+        if (!self.retained) return;
+        const base = signalBase(el) orelse return;
+        // Bind by stable element id (not scene index): correct across
+        // components and slot factories (WP 7.4 depth).
+        try writeFmt(self.a, out, "{s}if (@hasDecl(@TypeOf({s}), \"bindTextById\")) {s}.bindTextById({s}, {s}, &({s}));\n", .{ indent, self.ui_name, self.ui_name, self.c_name, try self.idExpr(base_id, loops), base });
     }
 
     fn firstTextLiteral(self: *Emitter, el: ast.Element) ![]const u8 {
@@ -384,13 +475,203 @@ const Emitter = struct {
         return std.fmt.allocPrint(self.a, ".{{ .context = @as(?*const anyopaque, @ptrCast(&{s})), .invoke_fn = @TypeOf({s}).invoke }}", .{ state, state });
     }
 
+    const ClsPartGen = union(enum) {
+        always: style.Style,
+        when: struct { cond: []const u8, style: style.Style },
+        either: struct { cond: []const u8, a: style.Style, b: style.Style },
+    };
+
+    /// Parse a `zsx.cls(...)` class expression (WP 5.7) token-wise and
+    /// validate every candidate string against the resolver at generation
+    /// time — a typo in any branch fails generation ("build error").
+    fn parseCls(self: *Emitter, expr_in: []const u8) ![]ClsPartGen {
+        const expr = std.mem.trim(u8, expr_in, " \t\r\n");
+        const sentinel = try self.a.dupeSentinel(u8, expr, 0);
+        var tokenizer = std.zig.Tokenizer.init(sentinel);
+        var toks = std.array_list.Managed(std.zig.Token).init(self.a);
+        while (true) {
+            const t = tokenizer.next();
+            try toks.append(t);
+            if (t.tag == .eof) break;
+        }
+        const text = struct {
+            fn f(src: []const u8, t: std.zig.Token) []const u8 {
+                return src[t.loc.start..t.loc.end];
+            }
+        }.f;
+        var i: usize = 0;
+        const cur = struct {
+            fn f(ts: []const std.zig.Token, idx: usize) std.zig.Token {
+                return ts[@min(idx, ts.len - 1)];
+            }
+        }.f;
+        // Optional namespace segments: `zsx.cls(`, `shadcn.cls(`, `cls(`.
+        while (cur(toks.items, i).tag == .identifier and cur(toks.items, i + 1).tag == .period) i += 2;
+        if (cur(toks.items, i).tag != .identifier or !std.mem.eql(u8, text(sentinel, cur(toks.items, i)), "cls")) return error.ZsxParseError;
+        i += 1;
+        if (cur(toks.items, i).tag != .l_paren) return error.ZsxParseError;
+        i += 1;
+        if (cur(toks.items, i).tag != .period or cur(toks.items, i + 1).tag != .l_brace) return error.ZsxParseError;
+        i += 2;
+
+        const candidate = struct {
+            fn f(src: []const u8, t: std.zig.Token) !style.Style {
+                const raw = src[t.loc.start..t.loc.end];
+                if (raw.len < 2 or raw[0] != '"' or std.mem.indexOfScalar(u8, raw, '\\') != null) return error.ZsxParseError;
+                return style.parseClasses(raw[1 .. raw.len - 1]) catch return error.ZsxParseError;
+            }
+        }.f;
+
+        var parts = std.array_list.Managed(ClsPartGen).init(self.a);
+        while (true) {
+            const t = cur(toks.items, i);
+            if (t.tag == .r_brace) {
+                i += 1;
+                break;
+            }
+            if (t.tag == .string_literal) {
+                try parts.append(.{ .always = try candidate(sentinel, t) });
+                i += 1;
+            } else if (t.tag == .period and cur(toks.items, i + 1).tag == .identifier) {
+                const name = text(sentinel, cur(toks.items, i + 1));
+                i += 2;
+                if (cur(toks.items, i).tag != .l_paren) return error.ZsxParseError;
+                i += 1;
+                // Condition: source slice up to the first top-level comma.
+                const cond_start = cur(toks.items, i).loc.start;
+                var depth: usize = 0;
+                var j = i;
+                while (true) {
+                    const ct = cur(toks.items, j);
+                    if (ct.tag == .eof) return error.ZsxParseError;
+                    switch (ct.tag) {
+                        .l_paren, .l_brace, .l_bracket => depth += 1,
+                        .r_paren, .r_brace, .r_bracket => {
+                            if (depth == 0) return error.ZsxParseError;
+                            depth -= 1;
+                        },
+                        .comma => if (depth == 0) break,
+                        else => {},
+                    }
+                    j += 1;
+                }
+                const cond = std.mem.trim(u8, expr[cond_start..cur(toks.items, j).loc.start], " \t\r\n");
+                if (cond.len == 0) return error.ZsxParseError;
+                i = j + 1;
+                if (std.mem.eql(u8, name, "when")) {
+                    if (cur(toks.items, i).tag != .string_literal) return error.ZsxParseError;
+                    const st = try candidate(sentinel, cur(toks.items, i));
+                    i += 1;
+                    if (cur(toks.items, i).tag != .r_paren) return error.ZsxParseError;
+                    i += 1;
+                    try parts.append(.{ .when = .{ .cond = cond, .style = st } });
+                } else if (std.mem.eql(u8, name, "either")) {
+                    if (cur(toks.items, i).tag != .string_literal) return error.ZsxParseError;
+                    const sa = try candidate(sentinel, cur(toks.items, i));
+                    i += 1;
+                    if (cur(toks.items, i).tag != .comma) return error.ZsxParseError;
+                    i += 1;
+                    if (cur(toks.items, i).tag != .string_literal) return error.ZsxParseError;
+                    const sb = try candidate(sentinel, cur(toks.items, i));
+                    i += 1;
+                    if (cur(toks.items, i).tag != .r_paren) return error.ZsxParseError;
+                    i += 1;
+                    try parts.append(.{ .either = .{ .cond = cond, .a = sa, .b = sb } });
+                } else return error.ZsxParseError;
+            } else return error.ZsxParseError;
+            if (cur(toks.items, i).tag == .comma) i += 1;
+        }
+        if (cur(toks.items, i).tag != .r_paren) return error.ZsxParseError;
+        return parts.toOwnedSlice();
+    }
+
+    /// Options expression for an intrinsic element, handling `zsx.cls`
+    /// dynamic classes (WP 5.7): always-parts fold into the static style;
+    /// conditional parts become runtime merges in `prelude` (statements to
+    /// emit before the element call, at `indent`).
+    fn optsWithCls(self: *Emitter, el: ast.Element, base: usize, loops: []const Loop, indent: []const u8, prelude: *std.array_list.Managed(u8)) ![]const u8 {
+        var class_expr: ?[]const u8 = null;
+        for (el.attributes) |attr| {
+            if (std.mem.eql(u8, attr.name, "class")) switch (attr.value) {
+                .expression => |e| class_expr = e,
+                else => {},
+            };
+        }
+        const expr = class_expr orelse return self.optsLiteral(el, base, loops);
+        const parts = try self.parseCls(expr);
+        // Static style from every other attribute (class excluded).
+        var filtered = std.array_list.Managed(ast.Attribute).init(self.a);
+        for (el.attributes) |attr| {
+            if (!std.mem.eql(u8, attr.name, "class")) try filtered.append(attr);
+        }
+        var el2 = el;
+        el2.attributes = filtered.items;
+        var merged = try style.styleFrom(el2);
+        for (parts) |part| switch (part) {
+            .always => |st| style.mergeStyle(&merged, st),
+            else => {},
+        };
+        const var_name = try std.fmt.allocPrint(self.a, "opts_{d}", .{base});
+        const base_lit = try self.optsLiteralForStyle(merged, el, base, loops);
+        try prelude.print("{s}var {s}: {s}.UiOptions = {s};\n", .{ indent, var_name, self.ui_name, base_lit });
+        const mergeInto = struct {
+            fn f(self_: *Emitter, pre: *std.array_list.Managed(u8), varname: []const u8, ui_name: []const u8, indent_: []const u8, st: style.Style, el_: ast.Element, base_: usize, loops_: []const Loop) !void {
+                const lit = try self_.optsLiteralForStyle(st, el_, base_, loops_);
+                try pre.print("{s}{s} = {s}.mergeOptions({s}, {s});\n", .{ indent_, varname, ui_name, varname, lit });
+            }
+        }.f;
+        for (parts) |part| switch (part) {
+            .always => {},
+            .when => |w| {
+                try prelude.print("{s}if ({s}) {{\n", .{ indent, w.cond });
+                try mergeInto(self, prelude, var_name, self.ui_name, try std.fmt.allocPrint(self.a, "{s}    ", .{indent}), w.style, el, base, loops);
+                try prelude.print("{s}}}\n", .{indent});
+            },
+            .either => |e| {
+                try prelude.print("{s}if ({s}) {{\n", .{ indent, e.cond });
+                try mergeInto(self, prelude, var_name, self.ui_name, try std.fmt.allocPrint(self.a, "{s}    ", .{indent}), e.a, el, base, loops);
+                try prelude.print("{s}}} else {{\n", .{indent});
+                try mergeInto(self, prelude, var_name, self.ui_name, try std.fmt.allocPrint(self.a, "{s}    ", .{indent}), e.b, el, base, loops);
+                try prelude.print("{s}}}\n", .{indent});
+            },
+        };
+        return var_name;
+    }
+
     fn optsLiteral(self: *Emitter, el: ast.Element, base: usize, loops: []const Loop) ![]const u8 {
-        const s = try style.styleFrom(el);
+        return self.optsLiteralForStyle(try style.styleFrom(el), el, base, loops);
+    }
+
+    fn optsLiteralForStyle(self: *Emitter, s: style.Style, el: ast.Element, base: usize, loops: []const Loop) ![]const u8 {
+        if (styleIsEmpty(s)) return self.inlineLiteral(s, el, base, loops, true);
+        const inline_lit = try self.inlineLiteral(s, el, base, loops, true);
+        if (inline_lit.len < 60) return inline_lit;
+        const key = try std.fmt.allocPrint(self.a, "{any}", .{s});
+        if ((self.intern_counts.get(key) orelse 0) < 2) return inline_lit;
+        if (self.intern_map.get(key)) |idx| {
+            return self.internRef(idx, base, loops);
+        }
+        const idx = self.intern_styles.items.len;
+        try self.intern_styles.append(s);
+        try self.intern_map.put(key, idx);
+        return self.internRef(idx, base, loops);
+    }
+
+    fn internRef(self: *Emitter, idx: usize, base: usize, loops: []const Loop) ![]const u8 {
+        return std.fmt.allocPrint(self.a, "blk: {{ var o = ZsxStyleTable({s}).table[{d}]; o.id_extra = {s}; break :blk o; }}", .{ self.ui_name, idx, try self.idExpr(base, loops) });
+    }
+
+    fn inlineLiteral(self: *Emitter, s: style.Style, _: ast.Element, base: usize, loops: []const Loop, include_id: bool) ![]const u8 {
         var out = std.array_list.Managed(u8).init(self.a);
-        try writeFmt(self.a, &out, ".{{.id_extra = {s}", .{try self.idExpr(base, loops)});
+        if (include_id) {
+            try writeFmt(self.a, &out, ".{{.id_extra = {s}", .{try self.idExpr(base, loops)});
+        } else {
+            try out.appendSlice(".{");
+        }
         if (s.background) |c| try writeFmt(self.a, &out, ", .color_fill = .{{ .r = {d}, .g = {d}, .b = {d}, .a = {d} }}", .{ c.r, c.g, c.b, c.a });
         if (s.foreground) |c| try writeFmt(self.a, &out, ", .color_text = .{{ .r = {d}, .g = {d}, .b = {d}, .a = {d} }}", .{ c.r, c.g, c.b, c.a });
-        if (s.padding) |p| try writeFmt(self.a, &out, ", .padding = .{{ .x = {d}, .y = {d}, .w = {d}, .h = {d} }}", .{ @as(u32, @intFromFloat(p.x)), @as(u32, @intFromFloat(p.y)), @as(u32, @intFromFloat(p.w)), @as(u32, @intFromFloat(p.h)) });
+        if (s.padding) |pad| try writeFmt(self.a, &out, ", .padding = .{{ .x = {d}, .y = {d}, .w = {d}, .h = {d} }}", .{ @as(u32, @intFromFloat(pad.x)), @as(u32, @intFromFloat(pad.y)), @as(u32, @intFromFloat(pad.w)), @as(u32, @intFromFloat(pad.h)) });
+        if (s.margin) |m| try writeFmt(self.a, &out, ", .margin = .{{ .x = {d}, .y = {d}, .w = {d}, .h = {d} }}", .{ @as(u32, @intFromFloat(m.x)), @as(u32, @intFromFloat(m.y)), @as(u32, @intFromFloat(m.w)), @as(u32, @intFromFloat(m.h)) });
         if (s.radius) |r| try writeFmt(self.a, &out, ", .radius = {d}", .{@as(u32, @intFromFloat(r))});
         if (s.gap) |g| try writeFmt(self.a, &out, ", .gap = {d}", .{@as(u32, @intFromFloat(g))});
         if (s.expand) |ex| try writeFmt(self.a, &out, ", .expand = .{s}", .{@tagName(ex)});
@@ -398,13 +679,84 @@ const Emitter = struct {
         if (s.font_weight) |fw| {
             const w: u32 = switch (fw) {
                 .regular => 400,
+                .medium => 500,
                 .semibold => 600,
                 .bold => 700,
             };
             try writeFmt(self.a, &out, ", .font_weight = {d}", .{w});
         }
+        if (s.width) |v| try appendSize(&out, v, "width");
+        if (s.height) |v| try appendSize(&out, v, "height");
+        if (s.min_width) |v| try appendSize(&out, v, "min_width");
+        if (s.max_width) |v| try appendSize(&out, v, "max_width");
+        if (s.min_height) |v| try appendSize(&out, v, "min_height");
+        if (s.max_height) |v| try appendSize(&out, v, "max_height");
+        if (s.align_items) |v| try writeFmt(self.a, &out, ", .align_items = .{s}", .{@tagName(v)});
+        if (s.justify_content) |v| try writeFmt(self.a, &out, ", .justify_content = .{s}", .{@tagName(v)});
+        if (s.flex_grow) |v| try writeFmt(self.a, &out, ", .flex_grow = {d}", .{v});
+        if (s.direction) |v| try writeFmt(self.a, &out, ", .direction = .{s}", .{@tagName(v)});
+        if (s.position) |v| try writeFmt(self.a, &out, ", .position = .{s}", .{@tagName(v)});
+        if (s.top) |v| try writeFmt(self.a, &out, ", .top = {d}", .{v});
+        if (s.right) |v| try writeFmt(self.a, &out, ", .right = {d}", .{v});
+        if (s.bottom) |v| try writeFmt(self.a, &out, ", .bottom = {d}", .{v});
+        if (s.left) |v| try writeFmt(self.a, &out, ", .left = {d}", .{v});
+        if (s.z_index) |v| try writeFmt(self.a, &out, ", .z_index = {d}", .{v});
+        if (s.opacity) |v| try writeFmt(self.a, &out, ", .opacity = {d}", .{v});
+        if (s.border_width) |v| try writeFmt(self.a, &out, ", .border_width = {d}", .{v});
+        if (s.border_color) |c| try writeFmt(self.a, &out, ", .border_color = .{{ .r = {d}, .g = {d}, .b = {d}, .a = {d} }}", .{ c.r, c.g, c.b, c.a });
+        if (s.overflow) |v| try writeFmt(self.a, &out, ", .overflow = .{s}", .{@tagName(v)});
+        if (s.overflow_x) |v| try writeFmt(self.a, &out, ", .overflow_x = .{s}", .{@tagName(v)});
+        if (s.overflow_y) |v| try writeFmt(self.a, &out, ", .overflow_y = .{s}", .{@tagName(v)});
+        if (s.shadow) |sh| try writeFmt(self.a, &out, ", .shadow = .{{ .offset_y = {d}, .blur = {d}, .spread = {d}, .alpha = {d} }}", .{ sh.offset_y, sh.blur, sh.spread, sh.alpha });
+        if (s.grid_cols) |v| try writeFmt(self.a, &out, ", .grid_cols = {d}", .{v});
+        if (s.grid_rows) |v| try writeFmt(self.a, &out, ", .grid_rows = {d}", .{v});
+        if (s.aspect_ratio) |v| try writeFmt(self.a, &out, ", .aspect_ratio = {d}", .{v});
+        if (s.group) try out.appendSlice(", .group = true");
+        if (s.background_token) |t| try writeFmt(self.a, &out, ", .color_fill_token = .{s}", .{@tagName(t)});
+        if (s.foreground_token) |t| try writeFmt(self.a, &out, ", .color_text_token = .{s}", .{@tagName(t)});
+        if (s.border_color_token) |t| try writeFmt(self.a, &out, ", .border_color_token = .{s}", .{@tagName(t)});
+        if (s.font_family) |ff| try writeFmt(self.a, &out, ", .font_family = \"{s}\"", .{try self.escapeString(ff)});
+        {
+            var any = false;
+            for (s.layers) |l| if (l != null) {
+                any = true;
+            };
+            if (any) {
+                try out.appendSlice(", .variants = &.{");
+                for (s.layers) |maybe| {
+                    const l = maybe orelse continue;
+                    try writeFmt(self.a, &out, ".{{ .kind = .{s}", .{@tagName(l.kind)});
+                    if (l.background) |c| try writeFmt(self.a, &out, ", .background = .{{ .r = {d}, .g = {d}, .b = {d}, .a = {d} }}", .{ c.r, c.g, c.b, c.a });
+                    if (l.foreground) |c| try writeFmt(self.a, &out, ", .foreground = .{{ .r = {d}, .g = {d}, .b = {d}, .a = {d} }}", .{ c.r, c.g, c.b, c.a });
+                    if (l.border_color) |c| try writeFmt(self.a, &out, ", .border_color = .{{ .r = {d}, .g = {d}, .b = {d}, .a = {d} }}", .{ c.r, c.g, c.b, c.a });
+                    if (l.border_width) |v| try writeFmt(self.a, &out, ", .border_width = {d}", .{v});
+                    if (l.opacity) |v| try writeFmt(self.a, &out, ", .opacity = {d}", .{v});
+                    if (l.shadow) |sh| try writeFmt(self.a, &out, ", .shadow = .{{ .offset_y = {d}, .blur = {d}, .spread = {d}, .alpha = {d} }}", .{ sh.offset_y, sh.blur, sh.spread, sh.alpha });
+                    if (l.radius) |v| try writeFmt(self.a, &out, ", .radius = {d}", .{v});
+                    if (l.font_size) |v| try writeFmt(self.a, &out, ", .font_size = {d}", .{v});
+                    if (l.font_weight) |fw| try writeFmt(self.a, &out, ", .font_weight = .{s}", .{@tagName(fw)});
+                    if (l.background_token) |t| try writeFmt(self.a, &out, ", .background_token = .{s}", .{@tagName(t)});
+                    if (l.foreground_token) |t| try writeFmt(self.a, &out, ", .foreground_token = .{s}", .{@tagName(t)});
+                    if (l.border_color_token) |t| try writeFmt(self.a, &out, ", .border_color_token = .{s}", .{@tagName(t)});
+                    if (l.font_family) |ff| try writeFmt(self.a, &out, ", .font_family = \"{s}\"", .{try self.escapeString(ff)});
+                    try out.appendSlice(" }");
+                }
+                try out.appendSlice(" }");
+            }
+        }
+        if (!include_id and out.items.len > 2 and out.items[2] == ',') {
+            _ = out.orderedRemove(2);
+        }
         try out.append('}');
         return out.toOwnedSlice();
+    }
+
+    fn appendSize(out: *std.array_list.Managed(u8), v: style.Size, field: []const u8) !void {
+        switch (v) {
+            .auto => try out.print(", .{s} = .auto", .{field}),
+            .px => |px| try out.print(", .{s} = .{{ .px = {d} }}", .{ field, px }),
+            .percent => |pct| try out.print(", .{s} = .{{ .percent = {d} }}", .{ field, pct }),
+        }
     }
 
     const Field = struct { name: []const u8, value: []const u8 };
@@ -416,6 +768,15 @@ const Emitter = struct {
             // `fallback=` is consumed by the capability linter (WP 4.2); it is
             // not a component field.
             if (std.mem.eql(u8, attr.name, "fallback")) continue;
+            // Dynamic classes on components are a later slice (WP 5.7 note):
+            // fail generation here instead of emitting a type error downstream.
+            if (std.mem.eql(u8, attr.name, "class")) switch (attr.value) {
+                .expression => |e| {
+                    _ = self.parseCls(e) catch return error.ZsxParseError;
+                    return error.ZsxParseError;
+                },
+                else => {},
+            };
             try writeFmt(self.a, &out, ", .{s} = ", .{try self.attrFieldName(attr.name)});
             if (isEventAttr(attr.name)) {
                 switch (attr.value) {
@@ -511,23 +872,39 @@ const Emitter = struct {
         const indent = try self.makeIndent(level);
 
         if (std.mem.eql(u8, el.tag, "column") or std.mem.eql(u8, el.tag, "row")) {
+            self.node_counter += 1; // container node (retained index tracking)
             const dir = if (std.mem.eql(u8, el.tag, "column")) "column" else "row";
             const inner = try self.emitChildren(el.children, level + 1, base + 1, loops, .reject);
             var out = std.array_list.Managed(u8).init(self.a);
-            try writeFmt(self.a, &out, "{s}{{\n{s}    var b_{d} = {s}.{s}({s}, {s});\n{s}    defer b_{d}.end();\n{s}{s}{s}}}\n", .{ indent, indent, base, self.ui_name, dir, self.c_name, try self.optsLiteral(el, base, loops), indent, base, indent, inner.code, indent });
+            var prelude = std.array_list.Managed(u8).init(self.a);
+            const inner_indent = try std.fmt.allocPrint(self.a, "{s}    ", .{indent});
+            const opts_expr = try self.optsWithCls(el, base, loops, inner_indent, &prelude);
+            try writeFmt(self.a, &out, "{s}{{\n{s}{s}    var b_{d} = {s}.{s}({s}, {s});\n{s}    defer b_{d}.end();\n{s}{s}{s}}}\n", .{ indent, prelude.items, indent, base, self.ui_name, dir, self.c_name, opts_expr, indent, base, indent, inner.code, indent });
             try self.preamble.appendSlice(inner.preamble);
             return .{ .code = try self.mark(el.span_off, try out.toOwnedSlice()), .preamble = "", .next_id = inner.next_id };
         } else if (std.mem.eql(u8, el.tag, "label")) {
             const text = try self.firstTextLiteral(el);
-            return .{ .code = try self.mark(el.span_off, try std.fmt.allocPrint(self.a, "{s}{s}.text({s}, {s}, {s});\n", .{ indent, self.ui_name, self.c_name, text, try self.optsLiteral(el, base, loops) })), .preamble = "", .next_id = base + 1 };
+            var prelude = std.array_list.Managed(u8).init(self.a);
+            const opts_expr = try self.optsWithCls(el, base, loops, indent, &prelude);
+            self.node_counter += 1;
+            var code_out = std.array_list.Managed(u8).init(self.a);
+            try code_out.print("{s}{s}{s}.text({s}, {s}, {s});\n", .{ prelude.items, indent, self.ui_name, self.c_name, text, opts_expr });
+            try self.retainedBind(&code_out, indent, el, base, loops);
+            return .{ .code = try self.mark(el.span_off, try code_out.toOwnedSlice()), .preamble = "", .next_id = base + 1 };
         } else if (std.mem.eql(u8, el.tag, "button")) {
             const text = try self.firstTextLiteral(el);
-            const opts = try self.optsLiteral(el, base, loops);
+            var prelude = std.array_list.Managed(u8).init(self.a);
+            const opts = try self.optsWithCls(el, base, loops, indent, &prelude);
+            self.node_counter += 1;
+            var code_out = std.array_list.Managed(u8).init(self.a);
             if (findEventExpr(el, "click")) |h| {
                 const call = try self.normalizeHandlerExpr(h);
-                return .{ .code = try self.mark(el.span_off, try std.fmt.allocPrint(self.a, "{s}if ({s}.button({s}, {s}, {s})) {s};\n", .{ indent, self.ui_name, self.c_name, text, opts, call })), .preamble = "", .next_id = base + 1 };
+                try code_out.print("{s}{s}if ({s}.button({s}, {s}, {s})) {s};\n", .{ prelude.items, indent, self.ui_name, self.c_name, text, opts, call });
+            } else {
+                try code_out.print("{s}{s}_ = {s}.button({s}, {s}, {s});\n", .{ prelude.items, indent, self.ui_name, self.c_name, text, opts });
             }
-            return .{ .code = try self.mark(el.span_off, try std.fmt.allocPrint(self.a, "{s}_ = {s}.button({s}, {s}, {s});\n", .{ indent, self.ui_name, self.c_name, text, opts })), .preamble = "", .next_id = base + 1 };
+            try self.retainedBind(&code_out, indent, el, base, loops);
+            return .{ .code = try self.mark(el.span_off, try code_out.toOwnedSlice()), .preamble = "", .next_id = base + 1 };
         } else if (std.mem.indexOf(u8, el.tag, ".") != null) {
             return self.emitComponent(el, level, base, loops, true);
         } else if (isUpper(el.tag[0])) {
@@ -590,7 +967,92 @@ const Emitter = struct {
     /// The single control-flow lowering used by element bodies *and* slot /
     /// content bodies (F2). Loop depth is unbounded; each `{for}` pushes a
     /// `Loop`, so nested loops get distinct `idx_N` names and distinct IDs.
-    fn emitChildren(self: *Emitter, children: []const ast.Child, start_level: usize, start_id: usize, incoming_loops: []const Loop, text_mode: TextMode) anyerror!EmitResult {
+    /// Remove literal dead branches (`{if false}` / `{if true}` … `{else}` …
+    /// `{/if}`) from a flat child stream before emission (WP 10.2). Stream
+    /// structure (nesting, ids) is preserved for live code; dead code never
+    /// reaches the emitter, so it cannot affect generated output.
+    fn filterDeadBranches(self: *Emitter, input: []const ast.Child) ![]const ast.Child {
+        const Mode = enum { live, dead, taken, exhausted };
+        const Kind = enum { if_, for_, switch_ };
+        const Frame = struct {
+            kind: Kind,
+            mode: Mode,
+        };
+        var out = std.array_list.Managed(ast.Child).init(self.a);
+        var stack: [64]Frame = undefined;
+        var depth: usize = 0;
+        const anyDead = struct {
+            fn f(st: []const Frame, d: usize) bool {
+                for (st[0..d]) |fr| {
+                    if (fr.mode == .dead or fr.mode == .exhausted) return true;
+                }
+                return false;
+            }
+        }.f;
+
+        for (input) |child| {
+            switch (child) {
+                .element, .text => {
+                    if (!anyDead(&stack, depth)) try out.append(child);
+                },
+                .expression => |raw| {
+                    const e = std.mem.trim(u8, raw, " \t\r\n");
+                    if (std.mem.startsWith(u8, e, "if ")) {
+                        const cond = std.mem.trim(u8, e[3..], " \t\r\n");
+                        const parent_dead = anyDead(&stack, depth);
+                        const mode: Mode = if (parent_dead) .dead else if (std.mem.eql(u8, cond, "false")) .dead else if (std.mem.eql(u8, cond, "true")) .taken else .live;
+                        if (depth < stack.len) {
+                            stack[depth] = .{ .kind = .if_, .mode = mode };
+                            depth += 1;
+                        }
+                        if (mode == .live) try out.append(child);
+                    } else if (std.mem.startsWith(u8, e, "for ") or std.mem.startsWith(u8, e, "switch ")) {
+                        const kind: Kind = if (std.mem.startsWith(u8, e, "switch ")) .switch_ else .for_;
+                        if (depth < stack.len) {
+                            stack[depth] = .{ .kind = kind, .mode = .live };
+                            depth += 1;
+                        }
+                        if (!anyDead(&stack, depth)) try out.append(child);
+                    } else if (std.mem.startsWith(u8, e, ":else if ") or std.mem.startsWith(u8, e, "else if ") or std.mem.eql(u8, e, ":else") or std.mem.eql(u8, e, "else")) {
+                        var append_it = false;
+                        if (depth > 0 and stack[depth - 1].kind == .switch_) {
+                            append_it = !anyDead(&stack, depth);
+                        } else if (depth > 0 and stack[depth - 1].kind == .if_) {
+                            const frame = &stack[depth - 1];
+                            const is_else_if = std.mem.startsWith(u8, e, ":else if ") or std.mem.startsWith(u8, e, "else if ");
+                            const cond = if (is_else_if) std.mem.trim(u8, e[if (std.mem.startsWith(u8, e, ":")) 9 else 8..], " \t\r\n") else "";
+                            switch (frame.mode) {
+                                .dead => {
+                                    if (!is_else_if or std.mem.eql(u8, cond, "true")) {
+                                        frame.mode = .taken;
+                                    }
+                                },
+                                .taken => frame.mode = .exhausted,
+                                .live => append_it = !anyDead(&stack, depth - 1),
+                                .exhausted => {},
+                            }
+                        }
+                        if (append_it) try out.append(child);
+                    } else if (std.mem.startsWith(u8, e, ":case ") or std.mem.startsWith(u8, e, "case ")) {
+                        if (!anyDead(&stack, depth)) try out.append(child);
+                    } else if (std.mem.eql(u8, e, "/if") or std.mem.eql(u8, e, "endif") or std.mem.eql(u8, e, "/for") or std.mem.eql(u8, e, "endfor") or std.mem.eql(u8, e, "/switch") or std.mem.eql(u8, e, "endswitch")) {
+                        var was_live = false;
+                        if (depth > 0) {
+                            was_live = stack[depth - 1].mode == .live;
+                            depth -= 1;
+                        }
+                        if (was_live and !anyDead(&stack, depth)) try out.append(child);
+                    } else {
+                        if (!anyDead(&stack, depth)) try out.append(child);
+                    }
+                },
+            }
+        }
+        return out.toOwnedSlice();
+    }
+
+    fn emitChildren(self: *Emitter, children_in: []const ast.Child, start_level: usize, start_id: usize, incoming_loops: []const Loop, text_mode: TextMode) anyerror!EmitResult {
+        const children = try self.filterDeadBranches(children_in);
         var code = std.array_list.Managed(u8).init(self.a);
         var level = start_level;
         var id = start_id;
@@ -610,6 +1072,7 @@ const Emitter = struct {
             },
             .text => |t| if (!isWhitespaceOnly(t)) {
                 if (text_mode == .reject) return error.ZsxParseError;
+                self.node_counter += 1;
                 try self.appendMarker(&code, self.srcOff(t));
                 try code.appendSlice(try std.fmt.allocPrint(self.a, "{s}{s}.text({s}, \"{s}\", .{{}});\n", .{ try self.makeIndent(level), self.ui_name, self.c_name, try self.escapeString(t) }));
             },
@@ -713,10 +1176,23 @@ const Emitter = struct {
 
 pub const BlockOutput = struct { preamble: []const u8, code: []const u8 };
 
+pub fn emitBlockRetained(a: std.mem.Allocator, root: ast.Element, src_key: []const u8, block_index: usize) !BlockOutput {
+    var em = Emitter.init(a, src_key, block_index);
+    defer em.deinit();
+    em.retained = true;
+    em.collectCounts(root);
+    const result = try em.emitElement(root, 1, 0, &.{});
+    try em.finishPreamble(root);
+    const preamble = try em.preamble.toOwnedSlice();
+    return .{ .preamble = preamble, .code = result.code };
+}
+
 pub fn emitBlock(a: std.mem.Allocator, root: ast.Element, src_key: []const u8, block_index: usize) !BlockOutput {
     var em = Emitter.init(a, src_key, block_index);
     defer em.deinit();
+    em.collectCounts(root);
     const result = try em.emitElement(root, 1, 0, &.{});
+    try em.finishPreamble(root);
     const preamble = try em.preamble.toOwnedSlice();
     return .{ .preamble = preamble, .code = result.code };
 }
@@ -729,7 +1205,9 @@ pub fn emitBlockMapped(a: std.mem.Allocator, root: ast.Element, src_key: []const
     defer em.deinit();
     em.src = src;
     em.emit_markers = true;
+    em.collectCounts(root);
     const result = try em.emitElement(root, 1, 0, &.{});
+    try em.finishPreamble(root);
     const preamble = try em.preamble.toOwnedSlice();
     return .{ .preamble = preamble, .code = result.code };
 }

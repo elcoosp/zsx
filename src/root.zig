@@ -77,6 +77,32 @@ test {
     _ = @import("tests/conformance.zig");
     // M4 WP 4.7: Testing-Library-style headless harness.
     _ = @import("tests/test_harness.zig");
+    // M4 WP 4.8: a11y tree in the IR + lints.
+    _ = @import("tests/a11y.zig");
+    // M4 WP 4.10: visual-regression pipeline.
+    _ = @import("tests/visual.zig");
+    // M8 WP 8.9/8.11 + fuzz seeds: animation, i18n.
+    _ = @import("tests/animation_i18n.zig");
+    // M7 WP 7.1/7.4: signals + retained bindings.
+    _ = @import("tests/signals.zig");
+    // M10 WP 10.3/10.5: layout cache + measure memoization.
+    _ = @import("tests/layout_cache.zig");
+    // M7 WP 7.9: route matching.
+    _ = @import("tests/router.zig");
+    // M10 WP 10.4: virtualized windowing.
+    _ = @import("tests/virtual.zig");
+    // M11 WP 11.4: differential AST/HIR testing.
+    _ = @import("tests/differential.zig");
+    // M9 WP 9.3: inspector protocol handler.
+    _ = @import("rt/inspector.zig");
+    // M8 WP 8.13: per-component quality audit.
+    _ = @import("tests/component_audit.zig");
+    // M6 WP 6.3: raylib draw mapping.
+    _ = @import("tests/raylib.zig");
+    // M6 WP 6.2: TUI backend renderer.
+    _ = @import("tests/tui.zig");
+    // M5 WP 5.2: generated style tables (golden parity).
+    _ = @import("tests/style_tables.zig");
 }
 
 test {

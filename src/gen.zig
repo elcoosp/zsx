@@ -56,11 +56,11 @@ pub fn main(init: std.process.Init) !void {
         return error.MissingArgs;
     }
 
-    // WP 2.10 plumbs the strategy through build -> generator. Only the
+    // WP 2.10/7.4: strategy threads build -> generator -> codegen.
     // immediate lowering exists in 0.4; reject the rest loudly instead of
     // silently producing the wrong output.
-    if (!std.mem.eql(u8, strategy, "immediate")) {
-        std.debug.print("zsx-gen: strategy '{s}' is not implemented yet (only 'immediate')\n", .{strategy});
+    if (!std.mem.eql(u8, strategy, "immediate") and !std.mem.eql(u8, strategy, "retained")) {
+        std.debug.print("zsx-gen: strategy '{s}' is not implemented yet (only 'immediate' and 'retained')\n", .{strategy});
         return error.UnsupportedStrategy;
     }
 
@@ -84,7 +84,7 @@ pub fn main(init: std.process.Init) !void {
         return error.ZsxCheckFailed;
     }
 
-    const result = preprocess.preprocessWithMap(a, src_bytes, src_name.?, file_index) catch |e| {
+    const result = preprocess.preprocessWithMapOpts(a, src_bytes, src_name.?, file_index, std.mem.eql(u8, strategy, "retained")) catch |e| {
         std.debug.print("zsx: failed to process {s}: {any}\n", .{ src_name.?, e });
         return e;
     };

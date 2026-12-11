@@ -1,19 +1,9 @@
 const std = @import("std");
 
-fn Unwrapped(comptime T: type) type {
-    return if (@typeInfo(T) == .optional) @typeInfo(T).optional.child else T;
-}
-
-fn present(v: anytype) ?Unwrapped(@TypeOf(v)) {
-    if (comptime @typeInfo(@TypeOf(v)) == .optional) {
-        if (v) |inner| return inner;
-        return null;
-    }
-    return v;
-}
-
 pub fn Adapter(comptime ui: type) type {
     return struct {
+        pub const UiOptions = @import("shadcn").UiOptions;
+        pub const mergeOptions = @import("shadcn").mergeOptions;
         pub const caps = .{
             .layout_stack = true,
             .layout_row = true,
@@ -28,149 +18,111 @@ pub fn Adapter(comptime ui: type) type {
             .feedback_progress = true,
             .feedback_skeleton = true,
         };
-        var text_buffers: std.AutoHashMapUnmanaged(u64, *ui.TextBuffer) = .empty;
 
-        pub fn column(c: anytype, opts: anytype) Box {
+        pub fn column(c: anytype, opts: UiOptions) Box {
             var d = ui.div(c).column();
             d = applyOpts(ui, d, opts);
             return .{ .inner = d };
         }
 
-        pub fn row(c: anytype, opts: anytype) Box {
+        pub fn row(c: anytype, opts: UiOptions) Box {
             var d = ui.div(c).row();
             d = applyOpts(ui, d, opts);
             return .{ .inner = d };
         }
 
-        pub fn text(c: anytype, str: []const u8, opts: anytype) void {
+        pub fn text(c: anytype, str: []const u8, opts: UiOptions) void {
             var ts = ui.TextStyle{};
-            if (@hasField(@TypeOf(opts), "color_text")) {
-                if (present(opts.color_text)) |col| {
-                    ts.color = .{
-                        .r = @as(f32, @floatFromInt(col.r)) / 255.0,
-                        .g = @as(f32, @floatFromInt(col.g)) / 255.0,
-                        .b = @as(f32, @floatFromInt(col.b)) / 255.0,
-                        .a = @as(f32, @floatFromInt(col.a)) / 255.0,
-                    };
-                }
+            if (opts.color_text) |col| {
+                ts.color = .{
+                    .r = @as(f32, @floatFromInt(col.r)) / 255.0,
+                    .g = @as(f32, @floatFromInt(col.g)) / 255.0,
+                    .b = @as(f32, @floatFromInt(col.b)) / 255.0,
+                    .a = @as(f32, @floatFromInt(col.a)) / 255.0,
+                };
             }
-            if (@hasField(@TypeOf(opts), "font_size")) {
-                if (present(opts.font_size)) |size| ts.size = size;
-            }
-            if (@hasField(@TypeOf(opts), "font_weight")) {
-                if (present(opts.font_weight)) |weight| {
-                    const w: u32 = if (@TypeOf(weight) == u32) weight else if (@TypeOf(weight) == comptime_int) @intCast(weight) else @as(u32, @intFromFloat(weight));
-                    ts.weight = switch (w) {
-                        400 => .regular,
-                        500 => .medium,
-                        600 => .semibold,
-                        700 => .bold,
-                        else => .regular,
-                    };
-                }
+            if (opts.font_size) |size| ts.size = size;
+            if (opts.font_weight) |weight| {
+                ts.weight = switch (weight) {
+                    400 => .regular,
+                    500 => .medium,
+                    600 => .semibold,
+                    700 => .bold,
+                    else => .regular,
+                };
             }
             ui.text(c, str, ts);
         }
 
-        pub fn button(c: anytype, title: []const u8, opts: anytype) bool {
+        pub fn button(c: anytype, title: []const u8, opts: UiOptions) bool {
             var bo = ui.ButtonOptions{};
-            if (@hasField(@TypeOf(opts), "color_fill")) {
-                if (present(opts.color_fill)) |col| {
-                    if (@hasField(@TypeOf(bo.variant), "danger") and col.r > 200 and col.g < 100 and col.b < 100) {
-                        bo.variant = .danger;
-                    } else if (col.b > 200 and col.r < 150) {
-                        bo.variant = .primary;
-                    }
+            if (opts.color_fill) |col| {
+                if (@hasField(@TypeOf(bo.variant), "danger") and col.r > 200 and col.g < 100 and col.b < 100) {
+                    bo.variant = .danger;
+                } else if (col.b > 200 and col.r < 150) {
+                    bo.variant = .primary;
                 }
             }
             return ui.button(c, title, bo).clicked;
         }
 
-        pub fn textEntry(c: anytype, buffer: []u8, opts: anytype) void {
+        pub fn textEntry(c: anytype, buffer: []u8, opts: UiOptions) void {
             if (@hasDecl(ui, "textField")) {
                 const Opts = ui.TextFieldOptions;
                 var o: Opts = .{};
                 if (@hasField(Opts, "placeholder")) {
-                    if (@hasField(@TypeOf(opts), "placeholder")) {
-                        if (present(opts.placeholder)) |p| o.placeholder = p;
-                    }
+                    if (opts.placeholder) |ph| o.placeholder = ph;
                 }
                 if (@hasField(Opts, "id_extra")) {
-                    if (@hasField(@TypeOf(opts), "id_extra")) {
-                        if (present(opts.id_extra)) |id| o.id_extra = @intCast(id);
-                    }
+                    if (opts.id_extra) |id| o.id_extra = @intCast(id);
                 }
-                const id: u64 = blk: {
-                    if (!@hasField(@TypeOf(opts), "id_extra")) break :blk 0;
-                    const raw = opts.id_extra;
-                    if (@typeInfo(@TypeOf(raw)) == .optional) {
-                        break :blk @as(u64, @intCast(raw orelse 0));
-                    }
-                    break :blk @as(u64, @intCast(raw));
-                };
-                const gop = text_buffers.getOrPut(std.heap.c_allocator, id) catch return;
-                if (!gop.found_existing) {
-                    const tb = std.heap.c_allocator.create(ui.TextBuffer) catch return;
-                    tb.* = .{};
-                    // Seed only if caller's buffer has non-zero prefix
-                    const seed_len = std.mem.indexOfScalar(u8, buffer, 0) orelse buffer.len;
-                    if (seed_len > 0) tb.set(buffer[0..seed_len]);
-                    gop.value_ptr.* = tb;
-                }
-                const tb: *ui.TextBuffer = gop.value_ptr.*;
+                // WP 4.9 / F13: no global buffer cache. The TextBuffer is
+                // created per call, seeded from (and synced back to) the
+                // caller's buffer, then destroyed — cross-frame IME state
+                // lives in the caller's buffer, not in adapter globals.
+                const tb = std.heap.c_allocator.create(ui.TextBuffer) catch return;
+                defer std.heap.c_allocator.destroy(tb);
+                tb.* = .{};
+                const seed_len = std.mem.indexOfScalar(u8, buffer, 0) orelse buffer.len;
+                if (seed_len > 0) tb.set(buffer[0..seed_len]);
                 _ = ui.textField(c, tb, o);
-                // Sync back to caller's slice
                 const txt = tb.text();
                 const n = @min(txt.len, buffer.len);
                 @memcpy(buffer[0..n], txt[0..n]);
                 if (n < buffer.len) @memset(buffer[n..], 0);
             } else {
-                ui.textEntry(c, buffer, opts);
+                ui.textEntry(c, buffer, .{ .placeholder = opts.placeholder, .id_extra = opts.id_extra });
             }
         }
 
-        pub fn textArea(c: anytype, buffer: []u8, opts: anytype) void {
+        pub fn textArea(c: anytype, buffer: []u8, opts: UiOptions) void {
             if (@hasDecl(ui, "textArea") and @hasDecl(ui, "AreaOptions")) {
                 const Opts = ui.AreaOptions;
                 var o: Opts = .{};
                 if (@hasField(Opts, "placeholder")) {
-                    if (@hasField(@TypeOf(opts), "placeholder")) {
-                        if (present(opts.placeholder)) |p| o.placeholder = p;
-                    }
+                    if (opts.placeholder) |ph| o.placeholder = ph;
                 }
                 if (@hasField(Opts, "id_extra")) {
-                    if (@hasField(@TypeOf(opts), "id_extra")) {
-                        if (present(opts.id_extra)) |id| o.id_extra = @intCast(id);
-                    }
+                    if (opts.id_extra) |id| o.id_extra = @intCast(id);
                 }
-                const id: u64 = blk: {
-                    if (!@hasField(@TypeOf(opts), "id_extra")) break :blk 0;
-                    const raw = opts.id_extra;
-                    if (@typeInfo(@TypeOf(raw)) == .optional) break :blk @as(u64, @intCast(raw orelse 0));
-                    break :blk @as(u64, @intCast(raw));
-                };
-                const gop = text_buffers.getOrPut(std.heap.c_allocator, id) catch return;
-                if (!gop.found_existing) {
-                    const tb = std.heap.c_allocator.create(ui.TextBuffer) catch return;
-                    tb.* = .{};
-                    const seed_len = std.mem.indexOfScalar(u8, buffer, 0) orelse buffer.len;
-                    if (seed_len > 0) tb.set(buffer[0..seed_len]);
-                    gop.value_ptr.* = tb;
-                }
-                const tb: *ui.TextBuffer = gop.value_ptr.*;
+                const tb = std.heap.c_allocator.create(ui.TextBuffer) catch return;
+                defer std.heap.c_allocator.destroy(tb);
+                tb.* = .{};
+                const seed_len = std.mem.indexOfScalar(u8, buffer, 0) orelse buffer.len;
+                if (seed_len > 0) tb.set(buffer[0..seed_len]);
                 _ = ui.textArea(c, tb, o);
                 const txt = tb.text();
                 const n = @min(txt.len, buffer.len);
                 @memcpy(buffer[0..n], txt[0..n]);
                 if (n < buffer.len) @memset(buffer[n..], 0);
             } else if (@hasDecl(ui, "textArea")) {
-                ui.textArea(c, buffer, opts);
+                ui.textArea(c, buffer, .{ .placeholder = opts.placeholder, .id_extra = opts.id_extra });
             } else {
                 textEntry(c, buffer, opts);
             }
         }
 
-        pub fn checkbox(c: anytype, title: []const u8, value: *bool, opts: anytype) bool {
+        pub fn checkbox(c: anytype, title: []const u8, value: *bool, opts: UiOptions) bool {
             // nanoui's checkbox takes no options — id_extra has no destination.
             // Field is accepted by the adapter for interface symmetry with DVUI,
             // and silently ignored.
@@ -184,7 +136,7 @@ pub fn Adapter(comptime ui: type) type {
             return false;
         }
 
-        pub fn progress(c: anytype, value: f32, opts: anytype) void {
+        pub fn progress(c: anytype, value: f32, opts: UiOptions) void {
             _ = opts;
             if (@hasDecl(ui, "progress")) {
                 const clamped = if (value < 0.0) 0.0 else if (value > 1.0) 1.0 else value;
@@ -192,7 +144,7 @@ pub fn Adapter(comptime ui: type) type {
             }
         }
 
-        pub fn divider(c: anytype, opts: anytype) void {
+        pub fn divider(c: anytype, opts: UiOptions) void {
             _ = opts;
             var d = ui.div(c);
             if (@hasDecl(ui.Div, "wFull")) d = d.wFull();
@@ -201,7 +153,7 @@ pub fn Adapter(comptime ui: type) type {
             defer d.end();
         }
 
-        pub fn slider(c: anytype, value: *f32, opts: anytype) bool {
+        pub fn slider(c: anytype, value: *f32, opts: UiOptions) bool {
             _ = opts;
             if (@hasDecl(ui, "slider")) {
                 return ui.slider(c, value, .{});
@@ -209,7 +161,7 @@ pub fn Adapter(comptime ui: type) type {
             return false;
         }
 
-        pub fn toggle(c: anytype, label: []const u8, value: *bool, opts: anytype) bool {
+        pub fn toggle(c: anytype, label: []const u8, value: *bool, opts: UiOptions) bool {
             _ = opts;
             if (@hasDecl(ui, "toggle")) {
                 if (@typeInfo(@TypeOf(ui.toggle)).@"fn".param_types.len == 3) {
@@ -220,18 +172,16 @@ pub fn Adapter(comptime ui: type) type {
             return false;
         }
 
-        pub fn skeleton(c: anytype, opts: anytype) void {
+        pub fn skeleton(c: anytype, opts: UiOptions) void {
             if (@hasDecl(ui, "div")) {
                 var d = ui.div(c);
-                if (@hasField(@TypeOf(opts), "width")) {
-                    if (present(opts.width)) |w| d = d.w(w);
+                if (opts.width) |w| {
+                    if (w.pxValue()) |wv| d = d.w(wv);
                 }
-                if (@hasField(@TypeOf(opts), "height")) {
-                    if (present(opts.height)) |h| d = d.h(h);
+                if (opts.height) |h| {
+                    if (h.pxValue()) |hv| d = d.h(hv);
                 }
-                if (@hasField(@TypeOf(opts), "radius")) {
-                    if (present(opts.radius)) |r| d = d.rounded(r);
-                }
+                if (opts.radius) |r| d = d.rounded(r);
                 d = d.bg(.{ .r = 0.9, .g = 0.91, .b = 0.92, .a = 1.0 });
                 d.end();
             }
@@ -245,38 +195,26 @@ pub fn Adapter(comptime ui: type) type {
             }
         };
 
-        fn applyOpts(ui_mod: type, d: ui_mod.Div, opts: anytype) ui_mod.Div {
+        fn applyOpts(ui_mod: type, d: ui_mod.Div, opts: UiOptions) ui_mod.Div {
             var out = d;
-            if (@hasField(@TypeOf(opts), "padding")) {
-                if (present(opts.padding)) |p| {
-                    const px: f32 = p.x;
-                    const py: f32 = p.y;
-                    const pw: f32 = p.w;
-                    const ph: f32 = p.h;
-                    if (px == py and px == pw and px == ph) {
-                        out = out.p(px);
-                    } else {
-                        out = out.px(px);
-                        out = out.py(py);
-                    }
+            if (opts.padding) |pad| {
+                if (pad.x == pad.y and pad.x == pad.w and pad.x == pad.h) {
+                    out = out.p(pad.x);
+                } else {
+                    out = out.px(pad.x);
+                    out = out.py(pad.y);
                 }
             }
-            if (@hasField(@TypeOf(opts), "gap")) {
-                if (present(opts.gap)) |gap| out = out.gap(gap);
-            }
-            if (@hasField(@TypeOf(opts), "radius")) {
-                if (present(opts.radius)) |radius| out = out.rounded(radius);
-            }
-            if (@hasField(@TypeOf(opts), "color_fill")) {
-                if (present(opts.color_fill)) |col| {
-                    const c: ui_mod.Color = .{
-                        .r = @as(f32, @floatFromInt(col.r)) / 255.0,
-                        .g = @as(f32, @floatFromInt(col.g)) / 255.0,
-                        .b = @as(f32, @floatFromInt(col.b)) / 255.0,
-                        .a = @as(f32, @floatFromInt(col.a)) / 255.0,
-                    };
-                    out = out.bg(c);
-                }
+            if (opts.gap) |gap| out = out.gap(gap);
+            if (opts.radius) |radius| out = out.rounded(radius);
+            if (opts.color_fill) |col| {
+                const c: ui_mod.Color = .{
+                    .r = @as(f32, @floatFromInt(col.r)) / 255.0,
+                    .g = @as(f32, @floatFromInt(col.g)) / 255.0,
+                    .b = @as(f32, @floatFromInt(col.b)) / 255.0,
+                    .a = @as(f32, @floatFromInt(col.a)) / 255.0,
+                };
+                out = out.bg(c);
             }
             return out;
         }

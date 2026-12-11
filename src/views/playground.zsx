@@ -11,8 +11,11 @@ pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
             </row>
 
             <Section title="Forms">
+                <Label text="Name" />
                 <Input buffer={&ctx.name} placeholder="Your name" />
+                <Label text="Email" />
                 <Input buffer={&ctx.email} placeholder="you@example.com" />
+                <Label text="Notes" />
                 <Textarea buffer={&ctx.notes} placeholder="Notes..." />
                 <Checkbox checked={&ctx.remember} text="Remember me" />
                 <Switch checked={&ctx.notifications} text="Notifications" />
@@ -27,7 +30,7 @@ pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
 
             <Section title="Settings">
                 <row class="gap-2">
-                    <Caption>Volume:</Caption>
+                    <Label text="Volume:" />
                     <Slider value={&ctx.volume} />
                 </row>
             </Section>

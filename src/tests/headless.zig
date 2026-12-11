@@ -19,10 +19,10 @@ test "headless: adapter builds a scene and a11y tree" {
     const col = ui.column(&scene, .{
         .padding = .{ .x = 10, .y = 8 },
         .gap = 4,
-        .color_fill = raster.Color{ .r = 240, .g = 240, .b = 240 },
+        .color_fill = .{ .r = 240, .g = 240, .b = 240 },
     });
     defer col.end();
-    ui.text(&scene, "Hello", .{ .color_text = raster.Color{ .r = 10, .g = 20, .b = 30 } });
+    ui.text(&scene, "Hello", .{ .color_text = .{ .r = 10, .g = 20, .b = 30 } });
     _ = ui.button(&scene, "OK", .{});
 
     var out = try headless.render(std.testing.allocator, &scene, .{ .width = 200, .height = 120 });
@@ -91,7 +91,7 @@ test "headless: control state reaches a11y and draw list" {
     ui.progress(&scene, 0.5, .{});
     _ = ui.slider(&scene, &slider, .{});
     ui.divider(&scene, .{});
-    ui.skeleton(&scene, .{ .width = 40, .height = 8 });
+    ui.skeleton(&scene, .{ .width = .{ .px = 40 }, .height = .{ .px = 8 } });
     col.end();
 
     var out = try headless.render(std.testing.allocator, &scene, .{ .width = 240, .height = 200 });
@@ -165,4 +165,103 @@ test "headless: role metadata is stable" {
     try std.testing.expect(std.mem.eql(u8, "button", headless.Role.button.a11yName()));
     try std.testing.expect(headless.Role.checkbox.focusable());
     try std.testing.expect(!headless.Role.text.focusable());
+}
+
+test "headless: theme switch re-renders token colours without rebuilding (WP 5.6)" {
+    var scene = try headless.Scene.init(std.testing.allocator);
+    defer scene.deinit();
+    const ui2 = headless.Adapter(headless.Scene);
+    const col = ui2.column(&scene, .{ .padding = .{ .x = 8, .y = 8 } });
+    _ = ui2.button(&scene, "Go", .{ .color_fill_token = .primary });
+    col.end();
+
+    var light = try headless.render(std.testing.allocator, &scene, .{ .width = 200, .height = 100 });
+    defer light.deinit();
+    // Button is a11y index 2 (root, group, button); sample its centre-left.
+    const b = light.a11y[2].bounds;
+    const cx: u32 = @intFromFloat(b.x + 4);
+    const cy: u32 = @intFromFloat(b.y + b.height / 2);
+    const light_px = light.canvas.getPixel(cx, cy);
+    try std.testing.expectEqual(@as(u8, 59), light_px.r);
+    try std.testing.expectEqual(@as(u8, 246), light_px.b);
+
+    scene.theme = headless.darkTheme;
+    var dark = try headless.render(std.testing.allocator, &scene, .{ .width = 200, .height = 100 });
+    defer dark.deinit();
+    const dark_px = dark.canvas.getPixel(cx, cy);
+    try std.testing.expectEqual(@as(u8, 95), dark_px.r);
+    try std.testing.expectEqual(@as(u8, 248), dark_px.b);
+}
+
+test "headless: focus manager traverses, wraps, roves and traps (WP 8.1)" {
+    var scene = try headless.Scene.init(std.testing.allocator);
+    defer scene.deinit();
+    const ui2 = headless.Adapter(headless.Scene);
+    const col = ui2.column(&scene, .{});
+    _ = ui2.button(&scene, "One", .{});
+    var checked = false;
+    _ = ui2.checkbox(&scene, "Two", &checked, .{});
+    const inner = ui2.column(&scene, .{});
+    _ = ui2.button(&scene, "Three", .{});
+    inner.end();
+    col.end();
+
+    var fm = try headless.FocusManager.init(std.testing.allocator, &scene);
+    defer fm.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(usize, 3), fm.order.len);
+    const first = fm.current().?;
+    try std.testing.expectEqual(fm.order[2], fm.prev().?); // wraps to last
+    try std.testing.expectEqual(first, fm.order[0]);
+    _ = fm.activate(0);
+    try std.testing.expectEqual(fm.order[0], fm.current().?);
+    _ = fm.next();
+    try std.testing.expectEqual(fm.order[1], fm.current().?);
+    // Trap inside the inner column subtree (scene node for it is index 4):
+    // nextIn from "Two" should land on "Three" and stay there when cycling.
+    const trapped = fm.nextIn(&scene, 4).?;
+    try std.testing.expectEqual(fm.order[2], trapped);
+    const again = fm.nextIn(&scene, 4).?;
+    try std.testing.expectEqual(trapped, again);
+    fm.apply(&scene);
+    try std.testing.expect(scene.nodes.items[trapped].focused);
+}
+
+test "headless: focus typeahead and layer push/pop (WP 8.1 depth)" {
+    var scene = try headless.Scene.init(std.testing.allocator);
+    defer scene.deinit();
+    const ui2 = headless.Adapter(headless.Scene);
+    const col = ui2.column(&scene, .{});
+    _ = ui2.button(&scene, "Apple", .{});
+    _ = ui2.button(&scene, "Banana", .{});
+    const layer = ui2.column(&scene, .{});
+    _ = ui2.button(&scene, "Cherry", .{});
+    layer.end();
+    col.end();
+
+    var fm = try headless.FocusManager.init(std.testing.allocator, &scene);
+    defer fm.deinit(std.testing.allocator);
+    // Typeahead jumps Apple → Banana → Cherry by prefix, wrapping.
+    try std.testing.expectEqualStrings("Banana", scene.nodes.items[fm.typeahead(&scene, "b").?].label);
+    try std.testing.expectEqualStrings("Cherry", scene.nodes.items[fm.typeahead(&scene, "CH").?].label);
+    try std.testing.expectEqualStrings("Apple", scene.nodes.items[fm.typeahead(&scene, "a").?].label);
+    // Layer push traps into the container (scene node 4), pop restores.
+    const before = fm.current().?;
+    _ = try fm.pushLayer(&scene, 4);
+    try std.testing.expectEqualStrings("Cherry", scene.nodes.items[fm.current().?].label);
+    _ = fm.popLayer();
+    try std.testing.expectEqual(before, fm.current().?);
+}
+
+test "headless: soak — 200 render cycles leak-free and bounded (WP 11.10)" {
+    var scene = try headless.Scene.init(std.testing.allocator);
+    defer scene.deinit();
+    const ui2 = headless.Adapter(headless.Scene);
+    const col = ui2.column(&scene, .{ .gap = 2 });
+    ui2.text(&scene, "soak", .{});
+    col.end();
+    var i: usize = 0;
+    while (i < 200) : (i += 1) {
+        var r = try headless.render(std.testing.allocator, &scene, .{ .width = 160, .height = 120 });
+        defer r.deinit();
+    }
 }

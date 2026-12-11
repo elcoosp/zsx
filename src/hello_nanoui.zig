@@ -8,6 +8,7 @@ const Ctx = struct {
     pub const Button = @import("shadcn").Button;
     pub const Card = @import("shadcn").Card;
     pub const Heading = @import("shadcn").Heading;
+    pub const Label = @import("shadcn").Label;
     pub const Caption = @import("shadcn").Caption;
     pub const Link = @import("shadcn").Link;
     pub const Section = @import("shadcn").Section;

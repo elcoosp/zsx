@@ -19,6 +19,10 @@ pub fn preprocess(a: std.mem.Allocator, source: []const u8, src_name: []const u8
     return (try preprocessWithMap(a, source, src_name, file_index)).code;
 }
 
+pub fn preprocessRetained(a: std.mem.Allocator, source: []const u8, src_name: []const u8, file_index: usize, retained: bool) ![]const u8 {
+    return (try preprocessWithMapOpts(a, source, src_name, file_index, retained)).code;
+}
+
 /// Same as `preprocess`, plus the block-level `.zsxmap` manifest (WP 2.8).
 pub const Result = struct {
     code: []const u8,
@@ -26,6 +30,10 @@ pub const Result = struct {
 };
 
 pub fn preprocessWithMap(a: std.mem.Allocator, source: []const u8, src_name: []const u8, file_index: usize) !Result {
+    return preprocessWithMapOpts(a, source, src_name, file_index, false);
+}
+
+pub fn preprocessWithMapOpts(a: std.mem.Allocator, source: []const u8, src_name: []const u8, file_index: usize, retained: bool) !Result {
     // Kept for API compatibility; widget identity is derived from `src_name`
     // (stable across build-list reordering), not the file index (F1).
     _ = file_index;
@@ -77,7 +85,10 @@ pub fn preprocessWithMap(a: std.mem.Allocator, source: []const u8, src_name: []c
         if (block_diags.hasErrors()) return error.ZsxParseError;
         const el = cst.lowerBlock(a, root) catch return error.ZsxParseError;
 
-        const split = try codegen.emitBlockMapped(a, el, src_name, block_idx - 1, source);
+        const split = if (retained) blk: {
+            const r = try codegen.emitBlockRetained(a, el, src_name, block_idx - 1);
+            break :blk r;
+        } else try codegen.emitBlockMapped(a, el, src_name, block_idx - 1, source);
         if (try mentionsStd(a, split.code)) needs_std = true;
         try preamble_acc.appendSlice(split.preamble);
         try sourcemap.collect(a, el, &components, &events, &requires_caps, &elements);

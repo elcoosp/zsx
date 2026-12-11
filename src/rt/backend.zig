@@ -106,6 +106,99 @@ pub const Capabilities = struct {
     }
 };
 
+/// Canonical primitive-options shape (contract v1, WP 4.9). This mirrors
+/// `zsx.style.Options` field-for-field; `audit` checks that a backend's
+/// options parameter is a struct with exactly these fields (nominal type may
+/// be the style module's struct, which this rt module cannot import).
+pub const Color = struct { r: u8 = 0, g: u8 = 0, b: u8 = 0, a: u8 = 255 };
+pub const Spacing = struct { x: f32 = 0, y: f32 = 0, w: f32 = 0, h: f32 = 0 };
+pub const Expand = enum { none, horizontal, vertical, both };
+pub const Align = enum { start, center, end, stretch };
+pub const Justify = enum { start, center, end, space_between, space_around };
+pub const Direction = enum { row, column };
+pub const Overflow = enum { visible, hidden, auto, scroll };
+pub const Position = enum { static, relative, absolute };
+pub const Size = union(enum) { auto, px: f32, percent: f32 };
+pub const Shadow = struct { offset_y: f32 = 0, blur: f32 = 0, spread: f32 = 0, alpha: u8 = 0 };
+pub const VariantKind = enum { hover, focus, active, disabled, focus_within, group_hover, dark, sm, md, lg, xl, first, last, odd, even };
+pub const ColorToken = enum { primary, surface, background, foreground, muted, accent, danger, success, warning, line };
+pub const VariantLayer = struct {
+    kind: VariantKind,
+    background: ?Color = null,
+    foreground: ?Color = null,
+    border_color: ?Color = null,
+    border_width: ?f32 = null,
+    opacity: ?f32 = null,
+    shadow: ?Shadow = null,
+    radius: ?f32 = null,
+    font_size: ?f32 = null,
+    font_weight: ?u32 = null,
+    background_token: ?ColorToken = null,
+    foreground_token: ?ColorToken = null,
+    border_color_token: ?ColorToken = null,
+    font_family: ?[]const u8 = null,
+};
+pub const Options = struct {
+    id_extra: ?usize = null,
+    color_fill: ?Color = null,
+    color_text: ?Color = null,
+    padding: ?Spacing = null,
+    margin: ?Spacing = null,
+    radius: ?f32 = null,
+    gap: ?f32 = null,
+    expand: ?Expand = null,
+    font_size: ?f32 = null,
+    font_weight: ?u32 = null,
+    width: ?Size = null,
+    height: ?Size = null,
+    min_width: ?Size = null,
+    max_width: ?Size = null,
+    min_height: ?Size = null,
+    max_height: ?Size = null,
+    placeholder: ?[]const u8 = null,
+    align_items: ?Align = null,
+    justify_content: ?Justify = null,
+    flex_grow: ?f32 = null,
+    direction: ?Direction = null,
+    position: ?Position = null,
+    top: ?f32 = null,
+    right: ?f32 = null,
+    bottom: ?f32 = null,
+    left: ?f32 = null,
+    z_index: ?i32 = null,
+    opacity: ?f32 = null,
+    border_width: ?f32 = null,
+    border_color: ?Color = null,
+    overflow: ?Overflow = null,
+    overflow_x: ?Overflow = null,
+    overflow_y: ?Overflow = null,
+    shadow: ?Shadow = null,
+    grid_cols: ?u32 = null,
+    grid_rows: ?u32 = null,
+    aspect_ratio: ?f32 = null,
+    variants: []const VariantLayer = &.{},
+    group: bool = false,
+    color_fill_token: ?ColorToken = null,
+    color_text_token: ?ColorToken = null,
+    border_color_token: ?ColorToken = null,
+    font_family: ?[]const u8 = null,
+};
+
+fn optsShapeOk(comptime T: type) bool {
+    if (@typeInfo(T) != .@"struct") return false;
+    const fields = @typeInfo(T).@"struct".field_names;
+    const wanted = @typeInfo(Options).@"struct".field_names;
+    if (fields.len != wanted.len) return false;
+    inline for (wanted) |w| {
+        var found = false;
+        inline for (fields) |f| if (std.mem.eql(u8, f, w)) {
+            found = true;
+        };
+        if (!found) return false;
+    }
+    return true;
+}
+
 /// Capability needed by a markup tag. Intrinsics and shipped shadcn
 /// components map to the primitive they lower to; user components return
 /// `null` because the generator cannot inspect their bodies.
@@ -190,6 +283,7 @@ pub const Audit = struct {
 /// the backend is conformant. Kept separate from `verifyBackend` so tests can
 /// exercise negative cases without a compile error.
 pub fn audit(comptime B: type) Audit {
+    @setEvalBranchQuota(100_000);
     if (!@hasDecl(B, "caps")) return .{ .issue = .missing_caps };
     const Caps = @TypeOf(B.caps);
     if (@typeInfo(Caps) != .@"struct") return .{ .issue = .missing_caps };
@@ -204,7 +298,11 @@ pub fn audit(comptime B: type) Audit {
         };
         if (info.param_types.len != spec.arity) return .{ .issue = .wrong_arity, .primitive = spec.name };
         inline for (info.param_types, 0..) |actual, i| {
-            if (expectedParam(spec.name, i)) |expected| {
+            if (i == info.param_types.len - 1) {
+                // Every primitive's last parameter is the canonical Options.
+                const got = actual orelse return .{ .issue = .wrong_param, .primitive = spec.name };
+                if (!optsShapeOk(got)) return .{ .issue = .wrong_param, .primitive = spec.name };
+            } else if (expectedParam(spec.name, i)) |expected| {
                 if (actual) |got| {
                     if (got != expected) return .{ .issue = .wrong_param, .primitive = spec.name };
                 }
@@ -292,30 +390,30 @@ const GoodBackend = struct {
             _ = self;
         }
     };
-    pub fn column(_: *u8, _: anytype) Widget {
+    pub fn column(_: *u8, _: Options) Widget {
         return .{};
     }
-    pub fn row(_: *u8, _: anytype) Widget {
+    pub fn row(_: *u8, _: Options) Widget {
         return .{};
     }
-    pub fn text(_: *u8, _: []const u8, _: anytype) void {}
-    pub fn button(_: *u8, _: []const u8, _: anytype) bool {
+    pub fn text(_: *u8, _: []const u8, _: Options) void {}
+    pub fn button(_: *u8, _: []const u8, _: Options) bool {
         return false;
     }
-    pub fn textEntry(_: *u8, _: []u8, _: anytype) void {}
-    pub fn textArea(_: *u8, _: []u8, _: anytype) void {}
-    pub fn checkbox(_: *u8, _: []const u8, _: *bool, _: anytype) bool {
+    pub fn textEntry(_: *u8, _: []u8, _: Options) void {}
+    pub fn textArea(_: *u8, _: []u8, _: Options) void {}
+    pub fn checkbox(_: *u8, _: []const u8, _: *bool, _: Options) bool {
         return false;
     }
-    pub fn progress(_: *u8, _: f32, _: anytype) void {}
-    pub fn divider(_: *u8, _: anytype) void {}
-    pub fn slider(_: *u8, _: *f32, _: anytype) bool {
+    pub fn progress(_: *u8, _: f32, _: Options) void {}
+    pub fn divider(_: *u8, _: Options) void {}
+    pub fn slider(_: *u8, _: *f32, _: Options) bool {
         return false;
     }
-    pub fn toggle(_: *u8, _: []const u8, _: *bool, _: anytype) bool {
+    pub fn toggle(_: *u8, _: []const u8, _: *bool, _: Options) bool {
         return false;
     }
-    pub fn skeleton(_: *u8, _: anytype) void {}
+    pub fn skeleton(_: *u8, _: Options) void {}
 };
 
 test "backend: contract accepts a complete fake backend" {
@@ -337,50 +435,50 @@ test "backend: contract reports wrong arity, type and capability" {
     const Arity = struct {
         pub const caps = FakeCaps{};
         pub fn column() void {}
-        pub fn row(_: *u8, _: anytype) void {}
-        pub fn text(_: *u8, _: []const u8, _: anytype) void {}
-        pub fn button(_: *u8, _: []const u8, _: anytype) bool {
+        pub fn row(_: *u8, _: Options) void {}
+        pub fn text(_: *u8, _: []const u8, _: Options) void {}
+        pub fn button(_: *u8, _: []const u8, _: Options) bool {
             return false;
         }
-        pub fn textEntry(_: *u8, _: []u8, _: anytype) void {}
-        pub fn textArea(_: *u8, _: []u8, _: anytype) void {}
-        pub fn checkbox(_: *u8, _: []const u8, _: *bool, _: anytype) bool {
+        pub fn textEntry(_: *u8, _: []u8, _: Options) void {}
+        pub fn textArea(_: *u8, _: []u8, _: Options) void {}
+        pub fn checkbox(_: *u8, _: []const u8, _: *bool, _: Options) bool {
             return false;
         }
-        pub fn progress(_: *u8, _: f32, _: anytype) void {}
-        pub fn divider(_: *u8, _: anytype) void {}
-        pub fn slider(_: *u8, _: *f32, _: anytype) bool {
+        pub fn progress(_: *u8, _: f32, _: Options) void {}
+        pub fn divider(_: *u8, _: Options) void {}
+        pub fn slider(_: *u8, _: *f32, _: Options) bool {
             return false;
         }
-        pub fn toggle(_: *u8, _: []const u8, _: *bool, _: anytype) bool {
+        pub fn toggle(_: *u8, _: []const u8, _: *bool, _: Options) bool {
             return false;
         }
-        pub fn skeleton(_: *u8, _: anytype) void {}
+        pub fn skeleton(_: *u8, _: Options) void {}
     };
     try std.testing.expectEqual(Issue.wrong_arity, audit(Arity).issue);
 
     const NoCap = struct {
         pub const caps = FakeCaps{ .layout_stack = false };
-        pub fn column(_: *u8, _: anytype) void {}
-        pub fn row(_: *u8, _: anytype) void {}
-        pub fn text(_: *u8, _: []const u8, _: anytype) void {}
-        pub fn button(_: *u8, _: []const u8, _: anytype) bool {
+        pub fn column(_: *u8, _: Options) void {}
+        pub fn row(_: *u8, _: Options) void {}
+        pub fn text(_: *u8, _: []const u8, _: Options) void {}
+        pub fn button(_: *u8, _: []const u8, _: Options) bool {
             return false;
         }
-        pub fn textEntry(_: *u8, _: []u8, _: anytype) void {}
-        pub fn textArea(_: *u8, _: []u8, _: anytype) void {}
-        pub fn checkbox(_: *u8, _: []const u8, _: *bool, _: anytype) bool {
+        pub fn textEntry(_: *u8, _: []u8, _: Options) void {}
+        pub fn textArea(_: *u8, _: []u8, _: Options) void {}
+        pub fn checkbox(_: *u8, _: []const u8, _: *bool, _: Options) bool {
             return false;
         }
-        pub fn progress(_: *u8, _: f32, _: anytype) void {}
-        pub fn divider(_: *u8, _: anytype) void {}
-        pub fn slider(_: *u8, _: *f32, _: anytype) bool {
+        pub fn progress(_: *u8, _: f32, _: Options) void {}
+        pub fn divider(_: *u8, _: Options) void {}
+        pub fn slider(_: *u8, _: *f32, _: Options) bool {
             return false;
         }
-        pub fn toggle(_: *u8, _: []const u8, _: *bool, _: anytype) bool {
+        pub fn toggle(_: *u8, _: []const u8, _: *bool, _: Options) bool {
             return false;
         }
-        pub fn skeleton(_: *u8, _: anytype) void {}
+        pub fn skeleton(_: *u8, _: Options) void {}
     };
     try std.testing.expectEqual(Issue.missing_capability, audit(NoCap).issue);
 }

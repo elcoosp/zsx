@@ -1,19 +1,9 @@
 const std = @import("std");
 
-fn Unwrapped(comptime T: type) type {
-    return if (@typeInfo(T) == .optional) @typeInfo(T).optional.child else T;
-}
-
-fn present(v: anytype) ?Unwrapped(@TypeOf(v)) {
-    if (comptime @typeInfo(@TypeOf(v)) == .optional) {
-        if (v) |inner| return inner;
-        return null;
-    }
-    return v;
-}
-
 pub fn Adapter(comptime dvui: type) type {
     return struct {
+        pub const UiOptions = @import("shadcn").UiOptions;
+        pub const mergeOptions = @import("shadcn").mergeOptions;
         pub const caps = .{
             .layout_stack = true,
             .layout_row = true,
@@ -28,31 +18,29 @@ pub fn Adapter(comptime dvui: type) type {
             .feedback_progress = true,
             .feedback_skeleton = true,
         };
-        pub fn column(c: anytype, opts: anytype) Box {
+        pub fn column(c: anytype, opts: UiOptions) Box {
             _ = c;
             return openBox(dvui, dvui.enums.Direction.vertical, opts);
         }
-        pub fn row(c: anytype, opts: anytype) Box {
+        pub fn row(c: anytype, opts: UiOptions) Box {
             _ = c;
             return openBox(dvui, dvui.enums.Direction.horizontal, opts);
         }
-        pub fn text(c: anytype, str: []const u8, opts: anytype) void {
+        pub fn text(c: anytype, str: []const u8, opts: UiOptions) void {
             _ = c;
             dvui.labelNoFmt(@src(), str, .{}, optionsFrom(dvui, opts));
         }
-        pub fn button(c: anytype, title: []const u8, opts: anytype) bool {
+        pub fn button(c: anytype, title: []const u8, opts: UiOptions) bool {
             _ = c;
             return dvui.button(@src(), title, .{}, optionsFrom(dvui, opts));
         }
 
-        pub fn textEntry(c: anytype, buffer: []u8, opts: anytype) void {
+        pub fn textEntry(c: anytype, buffer: []u8, opts: UiOptions) void {
             _ = c;
             if (@hasDecl(dvui, "TextEntryWidget")) {
                 var init = dvui.TextEntryWidget.InitOptions{};
                 init.text = .{ .buffer = buffer };
-                if (@hasField(@TypeOf(opts), "placeholder")) {
-                    if (present(opts.placeholder)) |p| init.placeholder = p;
-                }
+                if (opts.placeholder) |p| init.placeholder = p;
                 var o = optionsFrom(dvui, opts);
                 // DVUI TextEntryWidget has no intrinsic size — give it one
                 if (o.min_size_content == null) {
@@ -61,23 +49,23 @@ pub fn Adapter(comptime dvui: type) type {
                 var te = dvui.textEntry(@src(), init, o);
                 defer te.deinit();
             } else {
-                dvui.textEntry(@src(), buffer, opts);
+                dvui.textEntry(@src(), buffer, .{ .placeholder = opts.placeholder });
             }
         }
 
-        pub fn textArea(c: anytype, buffer: []u8, opts: anytype) void {
+        pub fn textArea(c: anytype, buffer: []u8, opts: UiOptions) void {
             // DVUI's TextEntryWidget handles multiline natively
             textEntry(c, buffer, opts);
         }
 
-        pub fn checkbox(c: anytype, title: []const u8, value: *bool, opts: anytype) bool {
+        pub fn checkbox(c: anytype, title: []const u8, value: *bool, opts: UiOptions) bool {
             _ = c;
             if (@hasDecl(dvui, "checkbox")) {
                 return dvui.checkbox(@src(), value, title, optionsFrom(dvui, opts));
             }
             return false;
         }
-        pub fn progress(c: anytype, value: f32, opts: anytype) void {
+        pub fn progress(c: anytype, value: f32, opts: UiOptions) void {
             _ = c;
             if (@hasDecl(dvui, "progress")) {
                 const clamped = if (value < 0.0) 0.0 else if (value > 1.0) 1.0 else value;
@@ -94,7 +82,7 @@ pub fn Adapter(comptime dvui: type) type {
             }
         }
 
-        pub fn divider(c: anytype, opts: anytype) void {
+        pub fn divider(c: anytype, opts: UiOptions) void {
             _ = c;
             var o = optionsFrom(dvui, opts);
             if (o.min_size_content == null) {
@@ -107,7 +95,7 @@ pub fn Adapter(comptime dvui: type) type {
             defer b.deinit();
         }
 
-        pub fn slider(c: anytype, value: *f32, opts: anytype) bool {
+        pub fn slider(c: anytype, value: *f32, opts: UiOptions) bool {
             _ = c;
             if (@hasDecl(dvui, "slider")) {
                 const init = dvui.SliderInitOptions{ .fraction = value };
@@ -120,7 +108,7 @@ pub fn Adapter(comptime dvui: type) type {
             return false;
         }
 
-        pub fn toggle(c: anytype, label: []const u8, value: *bool, opts: anytype) bool {
+        pub fn toggle(c: anytype, label: []const u8, value: *bool, opts: UiOptions) bool {
             _ = c;
             if (@hasDecl(dvui, "checkbox")) {
                 return dvui.checkbox(@src(), value, label, optionsFrom(dvui, opts));
@@ -128,12 +116,14 @@ pub fn Adapter(comptime dvui: type) type {
             return false;
         }
 
-        pub fn skeleton(c: anytype, opts: anytype) void {
+        pub fn skeleton(c: anytype, opts: UiOptions) void {
             _ = c;
             var o = optionsFrom(dvui, opts);
-            if (@hasField(@TypeOf(opts), "width") and @hasField(@TypeOf(opts), "height")) {
-                if (present(opts.width)) |w| {
-                    if (present(opts.height)) |h| o.min_size_content = .{ .w = w, .h = h };
+            if (opts.width) |w| {
+                if (opts.height) |h| {
+                    if (w.pxValue()) |wp| {
+                        if (h.pxValue()) |hp| o.min_size_content = .{ .w = wp, .h = hp };
+                    }
                 }
             } else if (o.min_size_content == null) {
                 o.min_size_content = .{ .w = 200, .h = 16 };
@@ -162,72 +152,63 @@ pub fn Adapter(comptime dvui: type) type {
                 self.inner.deinit();
             }
         };
-        fn openBox(dvui_mod: type, direction: dvui_mod.enums.Direction, opts: anytype) Box {
+        fn openBox(dvui_mod: type, direction: dvui_mod.enums.Direction, opts: UiOptions) Box {
             const o = optionsFrom(dvui_mod, opts);
             const b = dvui_mod.box(@src(), .{ .dir = direction }, o);
             return .{ .inner = b };
         }
-        fn optionsFrom(dvui_mod: type, opts: anytype) dvui_mod.Options {
+        fn optionsFrom(dvui_mod: type, opts: UiOptions) dvui_mod.Options {
             var o = dvui_mod.Options{};
-            if (@hasField(@TypeOf(opts), "color_fill")) {
-                if (present(opts.color_fill)) |c| {
-                    o.color_fill = .{ .color = .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a } };
+            if (opts.color_fill) |c| {
+                o.color_fill = .{ .color = .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a } };
+            }
+            if (opts.color_text) |c| {
+                o.color_text = .{ .color = .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a } };
+            }
+            if (opts.padding) |pad| {
+                o.padding = .{ .x = pad.x, .y = pad.y, .w = pad.w, .h = pad.h };
+            }
+            if (opts.margin) |m| {
+                if (@hasField(dvui_mod.Options, "margin")) o.margin = .{ .x = m.x, .y = m.y, .w = m.w, .h = m.h };
+            }
+            if (opts.radius) |radius| {
+                if (@hasField(dvui_mod.Options, "radius")) o.radius = radius;
+                if (@hasField(dvui_mod.Options, "corners")) {
+                    o.corners = .{ .tl = .round(radius), .tr = .round(radius), .br = .round(radius), .bl = .round(radius) };
                 }
             }
-            if (@hasField(@TypeOf(opts), "color_text")) {
-                if (present(opts.color_text)) |c| {
-                    o.color_text = .{ .color = .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a } };
+            if (opts.gap) |gap| {
+                if (@hasField(dvui_mod.Options, "gap")) o.gap = gap;
+            }
+            if (opts.expand) |expand| {
+                if (@hasField(dvui_mod.Options, "expand")) {
+                    o.expand = switch (expand) {
+                        .none => .none,
+                        .horizontal => .horizontal,
+                        .vertical => .vertical,
+                        .both => .both,
+                    };
                 }
             }
-            if (@hasField(@TypeOf(opts), "padding")) {
-                if (present(opts.padding)) |p| {
-                    o.padding = .{ .x = p.x, .y = p.y, .w = p.w, .h = p.h };
-                }
-            }
-            if (@hasField(@TypeOf(opts), "radius")) {
-                if (present(opts.radius)) |radius| {
-                    if (@hasField(dvui_mod.Options, "radius")) o.radius = radius;
-                    if (@hasField(dvui_mod.Options, "corners")) {
-                        o.corners = .{ .tl = .round(radius), .tr = .round(radius), .br = .round(radius), .bl = .round(radius) };
-                    }
-                }
-            }
-            if (@hasField(@TypeOf(opts), "gap")) {
-                if (present(opts.gap)) |gap| {
-                    if (@hasField(dvui_mod.Options, "gap")) o.gap = gap;
-                }
-            }
-            if (@hasField(@TypeOf(opts), "expand")) {
-                if (present(opts.expand)) |expand| {
-                    if (@hasField(dvui_mod.Options, "expand")) {
-                        o.expand = switch (expand) {
-                            .none => .none,
-                            .horizontal => .horizontal,
-                            .vertical => .vertical,
-                            .both => .both,
-                        };
-                    }
-                }
-            }
-            if (@hasField(@TypeOf(opts), "id_extra")) {
-                if (present(opts.id_extra)) |id| {
-                    if (@hasField(dvui_mod.Options, "id_extra")) o.id_extra = id;
-                }
+            if (opts.id_extra) |id| {
+                if (@hasField(dvui_mod.Options, "id_extra")) o.id_extra = id;
             }
             if (@hasField(dvui_mod.Options, "font")) {
                 var needs_font = false;
-                var font = dvui_mod.Font.theme(.body);
-                if (@hasField(@TypeOf(opts), "font_size")) {
-                    if (present(opts.font_size)) |fs| {
-                        font.size = fs;
-                        needs_font = true;
-                    }
+                // Bold text starts from the theme heading font so headings
+                // keep the theme's heading family/weight instead of falling
+                // back to body weight (WP 6.1 typography fix).
+                var font = if (opts.font_weight != null and opts.font_weight.? >= 600 and @hasDecl(dvui_mod.Font, "theme"))
+                    dvui_mod.Font.theme(.heading)
+                else
+                    dvui_mod.Font.theme(.body);
+                if (opts.font_size) |fs| {
+                    font.size = fs;
+                    needs_font = true;
                 }
-                if (@hasField(@TypeOf(opts), "font_weight")) {
-                    if (present(opts.font_weight)) |weight| {
-                        font.weight = if (weight >= 600) .bold else .normal;
-                        needs_font = true;
-                    }
+                if (opts.font_weight) |weight| {
+                    font.weight = if (weight >= 600) .bold else .normal;
+                    needs_font = true;
                 }
                 if (needs_font) o.font = font;
             }
@@ -346,14 +327,14 @@ pub const StubDvui = struct {
         _toggles_rendered = 0;
         _skeletons_rendered = 0;
     }
-    pub fn box(src: anytype, init: anytype, opts: Options) *BoxWidget {
+    pub fn box(src: anytype, init: anytype, opts: anytype) *BoxWidget {
         _ = src;
         _ = init;
         _ = opts;
         _box.ended = false;
         return &_box;
     }
-    pub fn button(src: anytype, label: []const u8, init: anytype, opts: Options) bool {
+    pub fn button(src: anytype, label: []const u8, init: anytype, opts: anytype) bool {
         _ = src;
         _ = label;
         _ = init;
@@ -426,7 +407,7 @@ pub const StubDvui = struct {
         _ = opts;
         _skeletons_rendered += 1;
     }
-    pub fn labelNoFmt(src: anytype, text: []const u8, init: anytype, opts: Options) void {
+    pub fn labelNoFmt(src: anytype, text: []const u8, init: anytype, opts: anytype) void {
         _ = src;
         _ = text;
         _ = init;
