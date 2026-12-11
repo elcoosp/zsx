@@ -75,6 +75,7 @@ jobs:
         if: runner.os != 'Windows'
         run: zig build zsx -Dcmd=fmt -Dcmd-args=--check
       - name: Reproducible build check (WP 11.6)
+        shell: bash
         run: |
           zig build build-app-dvui -Dreal=true >/dev/null 2>&1 || true
           h1=$(shasum -a 256 zig-out/bin/zsx-hello-dvui 2>/dev/null | cut -d' ' -f1)
@@ -83,6 +84,7 @@ jobs:
           if [ -n "$h1" ] && [ "$h1" != "$h2" ]; then echo "::error::hello binary not reproducible"; exit 1; fi
       - name: Axe a11y audit (web showcase, WP 7.8)
         continue-on-error: true
+        shell: bash
         run: |
           npx -y browser-driver-manager install chrome@latest || true
           mkdir -p /tmp/axeproj
