@@ -8,6 +8,7 @@ const hir = @import("../rt/hir.zig");
 const a11y = @import("../rt/a11y.zig");
 const preprocess = @import("../rt/preprocess.zig");
 const headless = @import("../lib/headless.zig");
+const raster = @import("../lib/raster.zig");
 
 const ui = headless.Adapter(headless.Scene);
 
@@ -153,3 +154,20 @@ test "codegen: literal dead branches are eliminated (WP 10.2)" {
     try std.testing.expect(std.mem.indexOf(u8, out, "ALIVE") != null);
     try std.testing.expect(std.mem.indexOf(u8, out, "TAKEN") != null);
 }
+
+test "positioning: flip and shift keep overlays in the viewport (WP 8.1)" {
+    const positioning = @import("../lib/positioning.zig");
+    const vp = raster.Rect{ .x = 0, .y = 0, .width = 200, .height = 120 };
+    // Anchor near the bottom: below overflows → flips above.
+    const r = positioning.place(.{ .x = 20, .y = 100, .width = 40, .height = 16 }, .{ .width = 60, .height = 30 }, vp, .{});
+    try std.testing.expect(r.y < 100);
+    try std.testing.expect(r.y >= 0);
+    // Anchor near the right edge: shift clamps x into the viewport.
+    const r2 = positioning.place(.{ .x = 180, .y = 10, .width = 16, .height = 16 }, .{ .width = 60, .height = 20 }, vp, .{ .placement = .below });
+    try std.testing.expect(r2.x + r2.width <= 200);
+    try std.testing.expectEqual(@as(f32, 140), r2.x);
+    // No flip needed: stays below.
+    const r3 = positioning.place(.{ .x = 0, .y = 0, .width = 10, .height = 10 }, .{ .width = 20, .height = 20 }, vp, .{});
+    try std.testing.expectEqual(@as(f32, 14), r3.y);
+}
+

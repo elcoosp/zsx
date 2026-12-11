@@ -992,8 +992,24 @@ const Emitter = struct {
 
         for (input) |child| {
             switch (child) {
-                .element, .text => {
+                .element => {
                     if (!anyDead(&stack, depth)) try out.append(child);
+                },
+                .text => |t| {
+                    if (!anyDead(&stack, depth)) {
+                        // Coalesce adjacent static text siblings (WP 10.2).
+                        if (out.items.len > 0) {
+                            switch (out.items[out.items.len - 1]) {
+                                .text => |prev| {
+                                    const merged = try std.fmt.allocPrint(self.a, "{s}{s}", .{ prev, t });
+                                    out.items[out.items.len - 1] = .{ .text = merged };
+                                    continue;
+                                },
+                                else => {},
+                            }
+                        }
+                        try out.append(child);
+                    }
                 },
                 .expression => |raw| {
                     const e = std.mem.trim(u8, raw, " \t\r\n");

@@ -1,0 +1,10 @@
+.{
+    .name = .zsx_editor,
+    .version = "0.0.0",
+    .fingerprint = 0x1cd4c155ef7b6e34,
+    .minimum_zig_version = "0.17.0",
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+    .dependencies = .{
+        .zsx = .{ .path = "../.." },
+    },
+}

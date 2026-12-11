@@ -115,6 +115,42 @@ pub fn build(b: *std.Build) void {
         const install_raylib = b.addInstallArtifact(b.addExecutable(.{ .name = "zsx-raylib-hello", .root_module = raylib_hello_mod }), .{});
         b.step("build-app-raylib", "Build raylib binary (real backend)").dependOn(&install_raylib.step);
 
+        // cimgui (WP 6.4): module manually wired from the vendored sources
+        // inside the imguinz package (its own build only produces a library;
+        // we need the module for the adapter's feature-detected calls).
+        const imguinz_dep = b.dependency("imguinz", .{ .target = target, .optimize = optimize });
+        const cimgui_mod = b.createModule(.{
+            .root_source_file = imguinz_dep.path("src/libzig/cimgui/src/impl_cimgui.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libcpp = true,
+        });
+        cimgui_mod.addIncludePath(imguinz_dep.path("src/libc/cimgui/imgui"));
+        cimgui_mod.addIncludePath(imguinz_dep.path("src/libc/cimgui/imgui/backends"));
+        cimgui_mod.addIncludePath(imguinz_dep.path("src/libc/cimgui"));
+        cimgui_mod.addIncludePath(imguinz_dep.path("src/libzig/utils"));
+        for ([_][]const u8{
+            "src/libc/cimgui/imgui/imgui.cpp",
+            "src/libc/cimgui/imgui/imgui_tables.cpp",
+            "src/libc/cimgui/imgui/imgui_demo.cpp",
+            "src/libc/cimgui/imgui/imgui_widgets.cpp",
+            "src/libc/cimgui/imgui/imgui_draw.cpp",
+            "src/libc/cimgui/cimgui.cpp",
+            "src/libc/cimgui/cimgui_impl.cpp",
+        }) |src_path| {
+            cimgui_mod.addCSourceFile(.{ .file = imguinz_dep.path(src_path), .flags = &.{} });
+        }
+        const cimgui_hello_mod = b.createModule(.{
+            .root_source_file = b.path("src/cimgui_hello.zig"),
+            .target = target,
+            .optimize = optimize,
+        });
+        cimgui_hello_mod.addImport("cimgui", cimgui_mod);
+        cimgui_hello_mod.addImport("shadcn", shadcn_mod);
+        for (views) |v| cimgui_hello_mod.addImport(v.name, v.module);
+        const install_cimgui = b.addInstallArtifact(b.addExecutable(.{ .name = "zsx-cimgui-hello", .root_module = cimgui_hello_mod }), .{});
+        b.step("build-app-cimgui", "Build cimgui compile-check binary (real backend)").dependOn(&install_cimgui.step);
+
         const build_all_step = b.step("build-all", "Build both real binaries");
         build_all_step.dependOn(&install_real.step);
         build_all_step.dependOn(&install_real_nanoui.step);

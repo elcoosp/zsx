@@ -23,14 +23,16 @@ slice.
    immediate calls (`src/adapters/raylib.zig`). Feature detection
    (`@hasDecl`) keeps partial wrappers compiling. Text uses raylib's
    default font via `drawText`; shaped text is deferred.
-2. **cimgui (WP 6.4)**: same scene-builder + draw-list mapping shape is the
-   intended design (ImGui calls are structurally identical to dvui's).
-   Investigation (2026-12-11): the only Zig packaging found
-   (`FenosoaTiavina/zimgui`, fetched and inspected) generates its cimgui
-   sources at build time via `generator.sh` after a `git submodule update`
-   — non-hermetic and fragile in CI. No stub is shipped pretending to be a
-   cimgui backend; the WP stays open until a hermetic, pinned binding
-   (pre-generated sources in the package) is available.
+2. **cimgui (WP 6.4)**: same scene-builder + draw-list mapping shape.
+   Investigation (2026-12-11): `FenosoaTiavina/zimgui` generates sources at
+   build time (non-hermetic, rejected). `dinau/imguinz` vendors pre-generated
+   cimgui sources + a translated Zig binding (`impl_cimgui.zig`) — hermetic
+   and pinned (`imguinz` dependency in `build.zig.zon`). The adapter
+   (`src/adapters/cimgui.zig`) maps the draw list onto
+   `igGetWindowDrawList`/`ImDrawList_AddRectFilled`/`ImDrawList_AddText_Vec2`
+   and the compile-check binary links and runs (context lifecycle).
+   Remaining: a platform backend (appimgui/impl_sdl3 from the same package)
+   to drive live frames.
 3. Real raylib compilation is verified against a recording fake of the
    wrapper surface in tests. Wiring the real `raylib_zig` dependency into
    `build.zig.zon` (including its upstream URL) and a playground screenshot

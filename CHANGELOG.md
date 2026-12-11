@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **XL batch 7.** Positioning engine (8.1), retained bindings by stable ID
+  (7.4 depth), wasm host wiring verified in Chrome + Node (7.5/9.6),
+  editor reference app (12.3), and a 1M-case fuzz pass (11.3).
 - **XL batch 6 (RC1 prep).** Browser-verified wasm playground (axe-clean),
   hydration by stable ID, live-verified `zsx web serve`, inspector socket
   smoke-verified, Ed25519 release signing wired (public key committed,

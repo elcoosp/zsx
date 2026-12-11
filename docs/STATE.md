@@ -140,6 +140,11 @@ None. Real-backend jobs fail only on compile/link errors, not pixel timings
 | 8.12 Theme gallery | first slice | `theme_gallery` in the resolver: light/dark/sepia/high-contrast shipped themes beyond the 5.6 pair |
 | 7.4 Retained codegen | first slice | `--strategy retained` (zsx.zig Strategy + gen flag): `.get()` holes on label/button emit `@hasDecl`-guarded `ui.bindText` registrations with tracked scene-node indices; components rejected in retained mode this slice. `retained.Adapter` delegates to headless primitives + `bindText` |
 | 11.3 Fuzz seeds | first slice | `spec/fuzz/seed{1,2,3}.zsx` committed corpus (control flow, switch, cls/forms) exercised by a checker test; nightly 10⁶-run workflow already exists |
+| 8.1 Positioning engine | first slice | `src/lib/positioning.zig`: flip/shift overlay placement against a viewport (pure arithmetic, unit-tested) |
+| 7.4 Retained codegen (depth) | first slice | Bindings by stable element id (`bindTextById`) instead of scene index — correct across components/slots; component rejection removed; `retained.hydrateCheck` verifies SSR anchors |
+| 7.5 Wasm host wiring | first slice | Exported static render buffer (`zsx_buf_ptr`/`zsx_render`) + Node smoke driving the same exports a DOM handler would; `docs/playground.html` verified in Chrome (typing re-renders) |
+| 12.3 Reference app: editor | first slice | `examples/editor`: textarea editing with dirty tracking + save, through the stub adapter with tests |
+| 11.3 Fuzz at scale (local evidence) | first slice | `zig build fuzz -Dfuzz-iterations=1000000` passes locally (2M cases); nightly 10⁶ workflow already exists |
 | 8.13 Component audit | first slice | `src/tests/component_audit.zig`: every registry component must appear in `docs/components.md` and ship its implementation in `shadcn.zig` — the audit runs in `zig build test` |
 | 9.1 Hot-reload spike | done (spike) | ADR-0014: shared-library vtable rejected for now; fallback (a) incremental rebuild + restart with `zsx.Persist` chosen for `zsx dev` (9.2) |
 | 9.5 Recorder/replay | first slice | `Harness` records click/type/press as role/name queries (`startRecording`/`stopRecording`/`freeRecorded`) and replays them on a fresh harness; test proves identical a11y snapshots |
