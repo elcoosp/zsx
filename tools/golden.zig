@@ -55,7 +55,18 @@ pub fn main(init: std.process.Init) !void {
     if (update) try dir.createDirPath(io, golden_dir);
 
     var failed = std.array_list.Managed([]const u8).init(a);
-    for (views.items, 0..) |rel, file_index| {
+    for (views.items, 0..) |rel_raw, file_index| {
+        // Platform-independent relative path (header + ids use `/`).
+        const rel = blk: {
+            if (std.mem.indexOfScalar(u8, rel_raw, '\\') != null) {
+                const norm = try a.dupe(u8, rel_raw);
+                for (norm) |*c| {
+                    if (c.* == '\\') c.* = '/';
+                }
+                break :blk norm;
+            }
+            break :blk rel_raw;
+        };
         const path = try std.fs.path.join(a, &.{ root, rel });
         const src = dir.readFileAlloc(io, path, a, .limited(10 * 1024 * 1024)) catch |e| {
             std.debug.print("golden: cannot read {s}: {s}\n", .{ rel, @errorName(e) });

@@ -56,6 +56,18 @@ pub fn main(init: std.process.Init) !void {
         return error.MissingArgs;
     }
 
+    // Platform-independent source name: header comments, sourcemap
+    // sources and stable ids must not depend on OS path separators.
+    if (src_name) |name| {
+        if (std.mem.indexOfScalar(u8, name, '\\') != null) {
+            const norm = try a.dupe(u8, name);
+            for (norm) |*c| {
+                if (c.* == '\\') c.* = '/';
+            }
+            src_name = norm;
+        }
+    }
+
     // WP 2.10/7.4: strategy threads build -> generator -> codegen.
     // immediate lowering exists in 0.4; reject the rest loudly instead of
     // silently producing the wrong output.
