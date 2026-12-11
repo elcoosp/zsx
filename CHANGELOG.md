@@ -3,6 +3,8 @@
 ## Unreleased
 
 ### Added
+- **XL batch 11.** `theme.zon` loading (`style.parseThemeZon` partial
+  overrides over a base theme, gate-tested).
 - **XL batch 10.** Generator-side unknown-class suggestions with code
   frames, `gen_playground` compile-time bench case, refreshed release
   scorecard.

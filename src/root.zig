@@ -22,6 +22,7 @@ test {
 }
 test {
     _ = @import("tests/reproducers.zig");
+    _ = @import("tests/theme_zon.zig");
 }
 test {
     _ = @import("tests/checker.zig");

@@ -186,6 +186,65 @@ fn themed(c: tables.Color) Color {
     return .{ .r = c.r, .g = c.g, .b = c.b, .a = c.a };
 }
 
+/// Partial theme override file (`theme.zon`): every field optional,
+/// missing fields inherit from the base theme. Colors are zon structs,
+/// e.g. `.primary = .{ .r = 217, .g = 70, .b = 239 }`.
+pub const ThemeFile = struct {
+    primary: ?Color = null,
+    surface: ?Color = null,
+    background: ?Color = null,
+    foreground: ?Color = null,
+    muted: ?Color = null,
+    accent: ?Color = null,
+    danger: ?Color = null,
+    success: ?Color = null,
+    warning: ?Color = null,
+    line: ?Color = null,
+    radius_card: ?f32 = null,
+    radius_panel: ?f32 = null,
+    spacing_card: ?f32 = null,
+    spacing_section: ?f32 = null,
+    font_display: ?[]const u8 = null,
+    font_body: ?[]const u8 = null,
+
+    pub fn theme(self: ThemeFile, base: Theme) Theme {
+        var t = base;
+        if (self.primary) |v| t.primary = v;
+        if (self.surface) |v| t.surface = v;
+        if (self.background) |v| t.background = v;
+        if (self.foreground) |v| t.foreground = v;
+        if (self.muted) |v| t.muted = v;
+        if (self.accent) |v| t.accent = v;
+        if (self.danger) |v| t.danger = v;
+        if (self.success) |v| t.success = v;
+        if (self.warning) |v| t.warning = v;
+        if (self.line) |v| t.line = v;
+        if (self.radius_card) |v| t.radius_card = v;
+        if (self.radius_panel) |v| t.radius_panel = v;
+        if (self.spacing_card) |v| t.spacing_card = v;
+        if (self.spacing_section) |v| t.spacing_section = v;
+        if (self.font_display) |v| t.font_display = v;
+        if (self.font_body) |v| t.font_body = v;
+        return t;
+    }
+};
+
+/// Parse a `theme.zon` override over `base` (WP 5.6 depth). Unknown field
+/// names are errors; malformed zon returns `error.ParseZon`. `a` must be
+/// arena-backed: parsed strings (font stacks) borrow from it.
+pub fn parseThemeZon(a: std.mem.Allocator, source: []const u8, base: Theme) !Theme {
+    var diags: std.zon.parse.Diagnostics = undefined;
+    const sentinel = try a.dupeSentinel(u8, source, 0);
+    const file = std.zon.parse.fromSlice(ThemeFile, .{
+        .gpa = a,
+        .arena = a,
+        .source = sentinel,
+        .diagnostics = &diags,
+    }) catch |e| return e;
+    // Parsed strings borrow `a` (arena-style use expected by callers).
+    return file.theme(base);
+}
+
 pub const lightTheme = Theme{
     .primary = themed(tables.palette.blue[5]),
     .surface = themed(tables.white),
@@ -1321,3 +1380,4 @@ test "style: DefaultResolver delegates to module-level fns" {
     const s = comptime try R.parseClasses("bg-blue-500");
     try std.testing.expectEqual(@as(u8, 59), s.background.?.r);
 }
+
