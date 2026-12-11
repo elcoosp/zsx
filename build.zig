@@ -54,6 +54,20 @@ pub fn build(b: *std.Build) void {
     const wasm_install = b.addInstallArtifact(wasm_exe, .{});
     b.step("example-wasm", "Build the wasm32 retained-render module (WP 7.5)").dependOn(&wasm_install.step);
 
+    // In-browser editor backend (WP 9.6): real checker+formatter in wasm.
+    const wasm_target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding });
+    const wasm_shadcn_mod = b.createModule(.{ .root_source_file = b.path("src/lib/shadcn.zig"), .target = wasm_target, .optimize = .ReleaseSmall });
+    const wasm_editor_mod = b.createModule(.{
+        .root_source_file = b.path("src/wasm_editor.zig"),
+        .target = wasm_target,
+        .optimize = .ReleaseSmall,
+    });
+    wasm_editor_mod.export_symbol_names = &.{ "zsx_buf_ptr", "zsx_buf_cap", "zsx_scratch_ptr", "zsx_scratch_cap", "zsx_check", "zsx_format" };
+    wasm_editor_mod.addImport("shadcn", wasm_shadcn_mod);
+    const wasm_editor_exe = b.addExecutable(.{ .name = "zsx-wasm-editor", .root_module = wasm_editor_mod });
+    const wasm_editor_install = b.addInstallArtifact(wasm_editor_exe, .{});
+    b.step("example-wasm-editor", "Build the wasm32 .zsx checker/formatter module (WP 9.6)").dependOn(&wasm_editor_install.step);
+
     const tui_hello_mod = b.createModule(.{ .root_source_file = b.path("src/tui_hello.zig"), .target = target, .optimize = optimize });
     tui_hello_mod.addImport("shadcn", shadcn_mod);
     const tui_hello_run = b.addRunArtifact(b.addExecutable(.{ .name = "zsx-tui-hello", .root_module = tui_hello_mod }));
@@ -140,6 +154,8 @@ pub fn build(b: *std.Build) void {
         }) |src_path| {
             cimgui_mod.addCSourceFile(.{ .file = imguinz_dep.path(src_path), .flags = &.{} });
         }
+        cimgui_mod.addCSourceFile(.{ .file = b.path("src/cimgui_shim.cpp"), .flags = &.{} });
+
         const cimgui_hello_mod = b.createModule(.{
             .root_source_file = b.path("src/cimgui_hello.zig"),
             .target = target,

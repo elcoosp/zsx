@@ -3,6 +3,13 @@
 ## Unreleased
 
 ### Added
+- **XL batch 8 (remaining-items pass).** DOM hydration client + smoke
+  (7.6), in-browser .zsx editor with the real checker/formatter in
+  wasm, browser-verified (9.6), raylib screenshot run committed as
+  evidence (6.3), cimgui live frames verified in-process (6.4), bench
+  trend automation workflow (10.1), GitHub Pages enabled + deploy
+  workflow (12.4), signing key uploaded to CI secrets (11.6), expanded
+  security review (11.5), RC bug-bash soak run (13.2).
 - **XL batch 7.** Positioning engine (8.1), retained bindings by stable ID
   (7.4 depth), wasm host wiring verified in Chrome + Node (7.5/9.6),
   editor reference app (12.3), and a 1M-case fuzz pass (11.3).

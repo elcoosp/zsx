@@ -22,7 +22,35 @@ a full external audit is tracked for the RC phase.
 - The watcher/build loops execute only the project's own `zig build`.
 - No shell interpolation anywhere in tooling: subprocesses use argv arrays.
 
+## Findings from the RC-candidate pass (2026-12-11)
+
+- `zsx web serve` traversal guard verified live over HTTP: `../` escapes
+  return 403, missing files 404, index/CSS 200; a relative-root crash found
+  by the smoke test was fixed (open cwd-relative dirs, never absolute-only).
+- DOM hydration client (`docs/hydrate.js`) patches text via `textContent`
+  only — binding values are never parsed as HTML (no `innerHTML` anywhere
+  in shipped JS); id-order and missing-id mismatches are reported, not
+  silently applied.
+- In-browser editor (`docs/editor.html` + `zsx-wasm-editor.wasm`): source
+  never leaves the page (no fetch of user input, no network writes); the
+  wasm module exposes only check/format over a bounded static scratch
+  buffer (64 KiB input cap enforced host-side; 256 KiB output buffer).
+  A host/allocator overlap found by the Node smoke test (arena pages
+  growing into a caller-chosen scratch offset) was fixed by giving the
+  module a dedicated static input buffer.
+- Inspector socket binds `127.0.0.1` only (loopback; not exposed on LAN).
+- Release signing: the Ed25519 private key lives only in CI secrets
+  (`ZSX_SIGNING_KEY`, uploaded 2026-12-11) and never in the repo; the
+  public key (`docs/signing-pubkey.txt`) verifies release checksums with
+  `ssh-keygen -Y verify`. Sign+verify exercised locally before wiring.
+- Fuzz evidence: 1M valid + 1M mutated front-end cases pass without a
+  crash (`zig build fuzz -Dfuzz-iterations=1000000`); nightly 10^6
+  workflow runs in CI.
+
 ## Open items
 
-- External audit before 1.0; wasm sandbox boundary review with WP 7.5;
-  signed release artifacts (WP 11.6).
+- External audit by an independent reviewer before 1.0 (not yet engaged —
+  this document is the self-audit evidence pack for whoever takes it on);
+  wasm sandbox boundary review with WP 7.5 depth (DOM ops);
+  cimgui/raylib platform backends run with the host process's privileges
+  like every other adapter (no sandbox claimed).

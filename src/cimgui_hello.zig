@@ -1,11 +1,15 @@
-//! cimgui compile-check hello (WP 6.4): builds a scene and paints it
-//! through a real ImGui context without opening a window (compile/link
-//! verification; windowed presentation rides on an appimgui backend).
+//! cimgui live-frame check (WP 6.4): creates a real ImGui context, runs
+//! full frames (NewFrame -> Begin -> drawScene -> End -> Render) against
+//! the vendored cimgui sources, and verifies the resulting draw data has
+//! vertices. No OS window: presenting frames needs a platform backend
+//! (appimgui/impl_glfw or impl_sdl3 from the same package) — follow-up.
 
 const std = @import("std");
 const cimgui = @import("cimgui");
 const adapter = @import("adapters/cimgui.zig");
 const headless = @import("lib/headless.zig");
+
+extern fn zsx_imgui_build_fonts() void;
 
 pub fn main() !void {
     var gpa = std.heap.DebugAllocator(.{}){};
@@ -20,10 +24,21 @@ pub fn main() !void {
 
     _ = cimgui.igCreateContext(null);
     defer cimgui.igDestroyContext(null);
-    // No platform backend in this compile-check binary: context lifecycle
-    // exercises the binding without a window. Painting via drawScene needs
-    // a live frame (igGetWindowDrawList derefs the current window), which
-    // requires an appimgui platform backend — follow-up per ADR-0013.
-    _ = &scene;
-    std.debug.print("cimgui frame ok\n", .{});
+    const io = cimgui.igGetIO_Nil();
+    io[0].DisplaySize = .{ .x = 800, .y = 600 };
+    io[0].DeltaTime = 1.0 / 60.0;
+    zsx_imgui_build_fonts();
+
+    var total_vtx: c_int = 0;
+    for (0..3) |_| {
+        cimgui.igNewFrame();
+        _ = cimgui.igBegin("ZSX", null, 0);
+        try adapter.drawScene(cimgui, a, &scene, 320, 200);
+        cimgui.igEnd();
+        cimgui.igRender();
+        const dd = cimgui.igGetDrawData();
+        if (dd != null) total_vtx = dd[0].TotalVtxCount;
+    }
+    if (total_vtx <= 0) return error.NoDrawVertices;
+    std.debug.print("cimgui live frames ok (draw vertices: {d})\n", .{total_vtx});
 }

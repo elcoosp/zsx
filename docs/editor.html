@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<title>ZSX editor (wasm checker + formatter)</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 2rem; }
+  textarea { width: 100%; height: 18rem; font-family: ui-monospace, monospace; }
+  pre { background: #111; color: #eee; padding: 1rem; white-space: pre-wrap; }
+  button { margin: 0.5rem 0.5rem 0.5rem 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>ZSX editor</h1>
+<p>Edit <code>.zsx</code> source; checking and formatting run locally in the
+real ZSX front-end compiled to WebAssembly (<code>zsx-wasm-editor.wasm</code>).
+Nothing is uploaded.</p>
+<label for="src">Source</label>
+<textarea id="src">pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    zsx!{
+        <column>
+            <label>Hello editor</label>
+        </column>
+    }
+}
+</textarea>
+<div>
+  <button id="check" type="button">Check</button>
+  <button id="fmt" type="button">Format</button>
+</div>
+<pre id="out">loading wasm module…</pre>
+</main>
+<script type="module">
+const res = await fetch("zsx-wasm-editor.wasm").then(r => r.ok ? r : fetch("../zig-out/bin/zsx-wasm-editor.wasm"));
+const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
+const ex = instance.exports;
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const out = document.getElementById("out");
+const src = document.getElementById("src");
+
+function call(fn, text) {
+  const data = enc.encode(text);
+  if (data.length > ex.zsx_scratch_cap()) return "error: source exceeds " + ex.zsx_scratch_cap() + " bytes";
+  new Uint8Array(ex.memory.buffer).set(data, ex.zsx_scratch_ptr());
+  const n = fn(ex.zsx_scratch_ptr(), data.length);
+  return dec.decode(new Uint8Array(ex.memory.buffer).subarray(ex.zsx_buf_ptr(), ex.zsx_buf_ptr() + n));
+}
+function check() { out.textContent = call(ex.zsx_check, src.value); }
+function format() { src.value = call(ex.zsx_format, src.value); check(); }
+document.getElementById("check").addEventListener("click", check);
+document.getElementById("fmt").addEventListener("click", format);
+src.addEventListener("input", check);
+check();
+</script>
+</body>
+</html>

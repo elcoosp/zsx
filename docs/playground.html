@@ -15,7 +15,7 @@
 <pre id="out">loading…</pre>
 </main>
 <script type="module">
-const res = await fetch("../zig-out/bin/zsx-wasm-hello.wasm");
+const res = await fetch("zsx-wasm-hello.wasm").then(r => r.ok ? r : fetch("../zig-out/bin/zsx-wasm-hello.wasm"));
 const { instance } = await WebAssembly.instantiate(await res.arrayBuffer(), {});
 const ex = instance.exports;
 const enc = new TextEncoder(), dec = new TextDecoder();

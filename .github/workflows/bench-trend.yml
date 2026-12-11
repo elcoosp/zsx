@@ -1,0 +1,38 @@
+name: Bench trend
+
+# Weekly benchmark snapshot (WP 10.1 automation): runs the full bench,
+# appends bench/history/<date>.json, regenerates the dashboard, and commits
+# the result back to main when it changed. Manual runs via workflow_dispatch.
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  bench-trend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Full benchmark + history snapshot
+        run: |
+          zig build bench
+          mkdir -p bench/history
+          cp bench/baseline.json "bench/history/$(date +%F).json"
+          zig build bench-dashboard
+      - name: Commit trend snapshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add bench/baseline.json bench/history bench/dashboard.html
+          if git diff --cached --quiet; then
+            echo "no bench changes"
+          else
+            git commit -m "bench: trend snapshot $(date +%F)"
+            git push
+          fi
