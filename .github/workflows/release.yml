@@ -25,7 +25,7 @@ jobs:
         env:
           ZSX_SIGNING_KEY: ${{ secrets.ZSX_SIGNING_KEY }}
         run: |
-          printf '%s' "$ZSX_SIGNING_KEY" > /tmp/zsx-signing-key
+          { printf '%s' "$ZSX_SIGNING_KEY"; printf '\n'; } > /tmp/zsx-signing-key
           chmod 600 /tmp/zsx-signing-key
           awk '{print $2" "$3}' docs/signing-pubkey.txt > /tmp/zsx-signing-key.pub
           ssh-keygen -Y sign -f /tmp/zsx-signing-key -n zsx-release dist/checksums.txt
