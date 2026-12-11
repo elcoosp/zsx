@@ -27,6 +27,7 @@ jobs:
         run: |
           printf '%s' "$ZSX_SIGNING_KEY" > /tmp/zsx-signing-key
           chmod 600 /tmp/zsx-signing-key
+          awk '{print $2" "$3}' docs/signing-pubkey.txt > /tmp/zsx-signing-key.pub
           ssh-keygen -Y sign -f /tmp/zsx-signing-key -n zsx-release dist/checksums.txt
           mv dist/checksums.txt.sig dist/checksums.txt.sigstore 2>/dev/null || true
           ls dist/
