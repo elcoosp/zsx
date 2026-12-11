@@ -97,6 +97,24 @@ pub fn main(init: std.process.Init) !void {
     }
 
     const result = preprocess.preprocessWithMapOpts(a, src_bytes, src_name.?, file_index, std.mem.eql(u8, strategy, "retained")) catch |e| {
+        if (e == error.ZsxUnknownClass) {
+            // The bare comptime error hides the token; the checker already
+            // localized it (ZSX0009) with a suggestion — surface that.
+            var r = render.Renderer.init(a, src_bytes) catch {
+                std.debug.print("zsx: failed to process {s}: {any}\n", .{ src_name.?, e });
+                return e;
+            };
+            var shown = false;
+            for (list.items.items) |d| {
+                if (d.code == .unknown_class) {
+                    std.debug.print("{s}\n", .{r.render(d, .{}) catch continue});
+                    shown = true;
+                    break;
+                }
+            }
+            if (!shown) std.debug.print("zsx: failed to process {s}: {any}\n", .{ src_name.?, e });
+            return e;
+        }
         std.debug.print("zsx: failed to process {s}: {any}\n", .{ src_name.?, e });
         return e;
     };

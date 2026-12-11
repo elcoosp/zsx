@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Added
+- **XL batch 10.** Generator-side unknown-class suggestions with code
+  frames, `gen_playground` compile-time bench case, refreshed release
+  scorecard.
 - **XL batch 9.** Windowed cimgui presentation (SDL3+OpenGL3 live
   frames in a real window, CI-wired) and CI repairs: decimal fuzz seed,
   LF-forced checkouts for Windows goldens, package-root-relative view
