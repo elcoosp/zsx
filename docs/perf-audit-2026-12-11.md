@@ -1,0 +1,52 @@
+# Performance audit — 2026-12-11
+
+Independent fresh-context review plus maintainer measurements (bench
+harness, scaling harnesses, macOS `sample` profile). All confirmed
+items below were reproduced and fixed with before/after numbers;
+remaining items are documented with their expected impact.
+
+## Fixed
+
+| # | Issue | Fix | Result |
+|---|---|---|---|
+| 1 | Generation O(n²): `stripMarkers` called `sourcemap.lineAt` (scan from byte 0) per emitted line | `diag.LineIndex` built once per file, binary-search lookups threaded through `stripMarkers` and block-map building | `gen_10k` 814 ms → 28 ms; `gen_1k` 10.6 ms → 2.8 ms; scaling linear to 16k lines |
+| 2 | Many-blocks files O(blocks × prefix): whole-output tokenize + `countLines` rescans + sort/dedupe per block in preprocess | Incremental last-token tracking (tokenize only the appended delta), running newline counter, append-only `collectWalk` + one `finishCollect` at end | 6 400-block file: ~9.0 s → 11 ms. Guarded by new `gen_manyblocks` bench case |
+| 3 | Formatter O(n²) on flat files: per-line `cstDepthAt` linear sibling scans; scan fallback counted newlines per token | Binary search over ordered CST spans (`childContaining`); `LineIndex` in scan fallback | `fmt_1k` 1.34 ms → 0.28 ms; `fmt_16k` ~324 ms → 4.9 ms. Guarded by new `fmt_16k` bench case |
+| 4 | `suggestClass` ~75 µs/token (~300× a class parse): per-candidate `allocPrint` + unpruned O(L²) edit distance | Length-difference pruning against current best; stack-buffer candidate formatting (no per-candidate allocation) | ~75 µs → ~9 µs/token |
+| 5 | Layout re-measures subtrees at every ancestor: O(N·depth) (chain depth 800: 16 ms class) | Measure-once per child in `place()` (stack cache); new `layoutMemo` with open-addressed (node, avail-size) hash memo, wired into headless render (arena scratch); `layout()` stays allocation-free | Chain depth 800: 6.3 ms → 98 µs (measured) |
+| 6 | Raster: stroke scanned full bbox ×16 supersamples; fill sampled every pixel; shadow SDF per subsample everywhere | Stroke iterates border band only (partitioned against inner *core* — corner cutouts preserved); fill interior fast path (all-16 when fully in core+clip); shadow saturated/zero fast paths | Pixel-identical (visual goldens green); 800×800 1px stroke: ~3.9 ms → border-band only |
+| 7 | LSP: message bodies from process arena (never freed); doc texts abandoned in arena per keystroke | Per-message arena covers the body read; doc texts owned by backing GPA, freed on replace/close/deinit | Bounded memory per message/doc-version |
+
+## Remaining (documented, with expected impact)
+
+- **Codegen string copying per nesting level** (`emitElement`/`mark`/
+  `buildBody` re-copy child output): deep-nesting generation copies
+  O(depth × output). Flat generation is linear post-fix; a single-writer
+  emitter refactor is the fix (≈5–10× on depth-200 inputs). The 512
+  depth cap bounds the worst case.
+- **Remap per-diagnostic rereads** (generated file + map + VLQ decode per
+  error): error storms are O(errors × file). Fix: per-path memoization.
+- **Build/watch duplication**: one `zsx-gen` process per view (cached by
+  zig steps) and a full checker pass duplicated inside `zsx-gen`;
+  `zsx watch` rehashes every `.zsx` per poll. Fixes: batched gen,
+  shared CST parse, mtime pre-filter.
+- **PNG stored-deflate** (deterministic by design): ~5 ms / 1.9 MB at
+  800×600. Documented trade-off in ADR-0011.
+- HIR deps/a11y copying on deep trees, checker suppression O(W²) on
+  warning-heavy files: code-evident, unmeasured; revisit with profiles
+  if deep-tree workloads matter.
+
+## Already sound (measured)
+
+`LineIndex` (O(n) build, O(log n) query), lossless segmentation
+(1.8 GB/s) and incremental reparse (160 µs @ 5k lines, bench-enforced),
+checker/tokenizer path (~70 MB/s flat-linear), style resolver core
+(allocation-free prefix dispatch, 158–248 ns per 5 tokens), layout flat
+case (15 ns/node), test-harness render caching.
+
+## Bench evidence
+
+`bench/baseline.json` (regenerated): `gen_1k` 21.3 MB/s, `gen_10k`
+20.1 MB/s (was 0.73), `gen_manyblocks` 66.0 MB/s, `fmt_16k` 193 MB/s,
+`fmt_1k` 209 MB/s (was 44), `check_1k` 71.5 MB/s, `lossless_1k`
+1826 MB/s, `reparse_5k` 1824 MB/s.

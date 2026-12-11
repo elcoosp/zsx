@@ -38,6 +38,9 @@ pub fn preprocessWithMapOpts(a: std.mem.Allocator, source: []const u8, src_name:
     // (stable across build-list reordering), not the file index (F1).
     _ = file_index;
     const doc = try lossless.Document.init(a, source);
+    // Built once: per-marker line lookups are binary searches, not rescans
+    // (audit: lineAt-from-zero per emitted line made generation O(n^2)).
+    const line_idx = try diag.LineIndex.build(a, source);
     // Zig-side scope tracker for expression views (WP 2.7 captures). Blocks are
     // masked with a balanced `{}` of the same length so brace scopes stay real.
     const masked = try a.allocSentinel(u8, source.len, 0);
@@ -63,6 +66,12 @@ pub fn preprocessWithMapOpts(a: std.mem.Allocator, source: []const u8, src_name:
     // can run past a segment's start when a block emitted below swallows the
     // optional `;` that directly follows its closing `}`.
     var cursor: usize = 0;
+    // Incremental prefix accounting (audit: rescanning/tokenizing the whole
+    // output prefix per block made many-block files quadratic).
+    var out_newlines: usize = 0;
+    var out_counted: usize = 0;
+    var expr_from: usize = 0;
+    var last_tok: std.zig.Token.Tag = .eof;
 
     for (doc.segs) |seg| {
         if (seg.end <= cursor) continue;
@@ -91,13 +100,33 @@ pub fn preprocessWithMapOpts(a: std.mem.Allocator, source: []const u8, src_name:
         } else try codegen.emitBlockMapped(a, el, src_name, block_idx - 1, source);
         if (try mentionsStd(a, split.code)) needs_std = true;
         try preamble_acc.appendSlice(split.preamble);
-        try sourcemap.collect(a, el, &components, &events, &requires_caps, &elements);
+        try sourcemap.collectWalk(a, el, &components, &events, &requires_caps, &elements);
 
-        const generated_start = sourcemap.countLines(out.items) + 1;
+        if (out_counted > out.items.len) out_counted = out.items.len;
+        if (out_counted < out.items.len) {
+            out_newlines += std.mem.count(u8, out.items[out_counted..], "\n");
+            out_counted = out.items.len;
+        }
+        const generated_start = out_newlines + 1;
         // WP 2.7: `const v = zsx!{…};`, `foo(zsx!{…})`, `return zsx!{…};`.
         // Decided from the Zig token immediately before the block; a statement
         // block keeps the historic lowering and consumes its trailing `;`.
-        const is_expression = try expressionPosition(a, out.items);
+        if (expr_from > out.items.len) expr_from = out.items.len;
+        if (expr_from < out.items.len) {
+            const chunk = try a.dupeSentinel(u8, out.items[expr_from..], 0);
+            defer a.free(chunk);
+            var tok = std.zig.Tokenizer.init(chunk);
+            while (true) {
+                const t = tok.next();
+                if (t.tag == .eof) break;
+                last_tok = t.tag;
+            }
+            expr_from = out.items.len;
+        }
+        const is_expression = switch (last_tok) {
+            .equal, .keyword_return, .l_paren, .comma, .colon, .arrow, .l_bracket => true,
+            else => false,
+        };
         if (is_expression) {
             var caps = std.array_list.Managed([]const u8).init(a);
             try captureNames(a, &scope_tracker, blk.start, split.code, &caps);
@@ -111,16 +140,21 @@ pub fn preprocessWithMapOpts(a: std.mem.Allocator, source: []const u8, src_name:
             var lead: usize = 0;
             while (lead < out.items.len and out.items[out.items.len - 1 - lead] == ' ') lead += 1;
             out.shrinkRetainingCapacity(out.items.len - lead);
-            const clean = try stripMarkers(a, source, split.code, generated_start - 1, &mappings, sourcemap.lineAt(source, blk.end - 1));
+            const clean = try stripMarkers(a, source, &line_idx, split.code, generated_start - 1, &mappings, line_idx.lineCol(blk.end - 1).line);
             try out.appendSlice(clean);
         }
         // An expression-position use site has no trailing newline of its own
         // (its factory lives in the preamble); keep the range non-degenerate.
-        const generated_end = @max(generated_start, sourcemap.countLines(out.items));
+        if (out_counted > out.items.len) out_counted = out.items.len;
+        if (out_counted < out.items.len) {
+            out_newlines += std.mem.count(u8, out.items[out_counted..], "\n");
+            out_counted = out.items.len;
+        }
+        const generated_end = @max(generated_start, out_newlines);
         try blocks_map.append(.{
             .index = block_idx - 1,
-            .source_start = sourcemap.lineAt(source, blk.start),
-            .source_end = sourcemap.lineAt(source, if (blk.end > 0) blk.end - 1 else 0),
+            .source_start = line_idx.lineCol(blk.start).line,
+            .source_end = line_idx.lineCol(if (blk.end > 0) blk.end - 1 else 0).line,
             .generated_start = generated_start,
             .generated_end = generated_end,
         });
@@ -140,10 +174,11 @@ pub fn preprocessWithMapOpts(a: std.mem.Allocator, source: []const u8, src_name:
     const std_lines: usize = if (with_std) 1 else 0;
     // Preamble markers are stripped only now: expression-view bodies are
     // embedded in the factory, and each marker still carries its block index.
-    const clean_preamble = try stripMarkers(a, source, preamble_acc.items, suffix_base + std_lines, &mappings, null);
+    const clean_preamble = try stripMarkers(a, source, &line_idx, preamble_acc.items, suffix_base + std_lines, &mappings, null);
     try final.appendSlice(clean_preamble);
 
     const generated_lines = sourcemap.countLines(final.items);
+    sourcemap.finishCollect(&components, &events, &requires_caps);
     return .{
         .code = try final.toOwnedSlice(),
         .map = .{
@@ -159,24 +194,8 @@ pub fn preprocessWithMapOpts(a: std.mem.Allocator, source: []const u8, src_name:
     };
 }
 
-/// True when the Zig token immediately before the block opens an expression
-/// slot (`=`, `return`, `(`, `,`, `:`, `=>`, `[`). Token-based, never a
-/// substring probe.
-fn expressionPosition(a: std.mem.Allocator, prefix: []const u8) !bool {
-    const z = try a.dupeSentinel(u8, prefix, 0);
-    defer a.free(z);
-    var tok = std.zig.Tokenizer.init(z);
-    var last: std.zig.Token.Tag = .eof;
-    while (true) {
-        const t = tok.next();
-        if (t.tag == .eof) break;
-        last = t.tag;
-    }
-    return switch (last) {
-        .equal, .keyword_return, .l_paren, .comma, .colon, .arrow, .l_bracket => true,
-        else => false,
-    };
-}
+// (expression-position detection is incremental in preprocessWithMapOpts:
+// only the output appended since the previous block is tokenized.)
 
 /// Remove `//@zsxmap:<block>:<off>` marker lines and append one mapping per
 /// remaining line (using the most recent marker). `line_base` is the number of
@@ -184,6 +203,7 @@ fn expressionPosition(a: std.mem.Allocator, prefix: []const u8) !bool {
 fn stripMarkers(
     a: std.mem.Allocator,
     source: []const u8,
+    idx: *const diag.LineIndex,
     bytes: []const u8,
     line_base: usize,
     maps: *std.array_list.Managed(sourcemap.Mapping),
@@ -212,7 +232,7 @@ fn stripMarkers(
         } else {
             var joined = false;
             if (align_end != null and current_block != null) {
-                const target = sourcemap.lineAt(source, current_off);
+                const target = idx.lineCol(current_off).line;
                 var current = line_base + newlines + 1;
                 if (target > current) {
                     var pad = target - current;
@@ -241,7 +261,7 @@ fn stripMarkers(
                 try maps.append(.{
                     .generated_line = line_base + newlines + 1,
                     .block_index = block,
-                    .source_line = sourcemap.lineAt(source, current_off),
+                    .source_line = idx.lineCol(current_off).line,
                     .source_col = sourcemap.colAt(source, current_off),
                 });
             }

@@ -181,11 +181,18 @@ pub const Canvas = struct {
         const y0 = floorToI64(area.y);
         const x1 = ceilToI64(area.right());
         const y1 = ceilToI64(area.bottom());
+        // Core rect (inset by radius): pixels fully inside it (and the
+        // clip) are covered by all 16 subsamples — skip sampling (audit).
+        const core = Rect{ .x = rect.x + radius, .y = rect.y + radius, .width = @max(0, rect.width - radius * 2), .height = @max(0, rect.height - radius * 2) };
         var y = y0;
         while (y < y1) : (y += 1) {
             var x = x0;
             while (x < x1) : (x += 1) {
-                const hits = sampleRoundRect(rect, radius, x, y, self.clip);
+                const fx: f32 = @floatFromInt(x);
+                const fy: f32 = @floatFromInt(y);
+                const full = fx >= core.x and fy >= core.y and fx + 1 <= core.right() and fy + 1 <= core.bottom() and
+                    fx >= self.clip.x and fy >= self.clip.y and fx + 1 <= self.clip.right() and fy + 1 <= self.clip.bottom();
+                const hits: u32 = if (full) 16 else sampleRoundRect(rect, radius, x, y, self.clip);
                 if (hits == 0) continue;
                 const alpha = @as(u32, color.a) * hits / 16;
                 self.blendAlpha(x, y, color, @intCast(alpha));
@@ -209,6 +216,36 @@ pub const Canvas = struct {
         const y0 = floorToI64(area.y);
         const x1 = ceilToI64(area.right());
         const y1 = ceilToI64(area.bottom());
+        // Audit: iterate only the border band (outer minus inner pixel
+        // ranges). The partition is exact when inner is non-empty; rows in
+        // the inner vertical span only need the side bands. Pixel-identical
+        // to the full-area scan: skipped pixels have all subsamples inside
+        // `inner` (or outside `rect`) and contributed zero hits.
+        if (inner.isEmpty()) {
+            self.strokeBand(rect, radius, inner, inner_radius, color, x0, y0, x1, y1);
+            return;
+        }
+        // Skip region = inner core (inset by inner_radius): only pixels
+        // fully inside it have all subsamples inside the inner *rounded*
+        // rect. Corner cutouts of the inner rrect are stroke and must be
+        // visited — partitioning on the plain inner rect loses them.
+        const skip = Rect{
+            .x = inner.x + inner_radius,
+            .y = inner.y + inner_radius,
+            .width = @max(0, inner.width - inner_radius * 2),
+            .height = @max(0, inner.height - inner_radius * 2),
+        };
+        const left_hi = @min(x1, ceilToI64(skip.x));
+        const right_lo = @max(x0, floorToI64(skip.right()));
+        const top_hi = @min(y1, ceilToI64(skip.y));
+        const bot_lo = @max(y0, floorToI64(skip.bottom()));
+        self.strokeBand(rect, radius, inner, inner_radius, color, x0, y0, x1, top_hi);
+        self.strokeBand(rect, radius, inner, inner_radius, color, x0, bot_lo, x1, y1);
+        self.strokeBand(rect, radius, inner, inner_radius, color, x0, top_hi, left_hi, bot_lo);
+        self.strokeBand(rect, radius, inner, inner_radius, color, right_lo, top_hi, x1, bot_lo);
+    }
+
+    fn strokeBand(self: *Canvas, rect: Rect, radius: f32, inner: Rect, inner_radius: f32, color: Color, x0: i64, y0: i64, x1: i64, y1: i64) void {
         var y = y0;
         while (y < y1) : (y += 1) {
             var x = x0;
@@ -260,10 +297,23 @@ pub const Canvas = struct {
         const y0 = floorToI64(area.y);
         const x1 = ceilToI64(area.right());
         const y1 = ceilToI64(area.bottom());
+        const inset = radius + blur;
         var y = y0;
         while (y < y1) : (y += 1) {
             var x = x0;
             while (x < x1) : (x += 1) {
+                const fx: f32 = @floatFromInt(x);
+                const fy: f32 = @floatFromInt(y);
+                // Audit fast paths (pixel-identical): deep interior pixels
+                // are fully saturated; pixels at Chebyshev distance >= blur
+                // from the rect get zero falloff without SDF sampling.
+                if (fx + 1 <= shadow_rect.x - blur or fx >= shadow_rect.right() + blur or fy + 1 <= shadow_rect.y - blur or fy >= shadow_rect.bottom() + blur) continue;
+                if (fx >= shadow_rect.x + inset and fy >= shadow_rect.y + inset and fx + 1 <= shadow_rect.right() - inset and fy + 1 <= shadow_rect.bottom() - inset and
+                    fx >= self.clip.x and fy >= self.clip.y and fx + 1 <= self.clip.right() and fy + 1 <= self.clip.bottom())
+                {
+                    self.blendAlpha(x, y, color, color.a);
+                    continue;
+                }
                 var alpha_sum: u32 = 0;
                 var sy: u8 = 0;
                 while (sy < 4) : (sy += 1) {

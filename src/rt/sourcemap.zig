@@ -301,12 +301,35 @@ pub fn collect(
     elements: *std.array_list.Managed(ElementMap),
 ) !void {
     try walk(a, root, components, events, requires_caps, elements);
+    finishCollect(components, events, requires_caps);
+}
+
+/// Sort + dedupe the collected lists. Split from `collect` so multi-block
+/// files can walk every block first and pay the sort once (audit: per-block
+/// sort/dedupe made generation O(blocks^2 log)).
+pub fn finishCollect(
+    components: *std.array_list.Managed([]const u8),
+    events: *std.array_list.Managed([]const u8),
+    requires_caps: *std.array_list.Managed([]const u8),
+) void {
     std.mem.sort([]const u8, components.items, {}, lessThan);
     std.mem.sort([]const u8, events.items, {}, lessThan);
     std.mem.sort([]const u8, requires_caps.items, {}, lessThan);
     dedupe(components);
     dedupe(events);
     dedupe(requires_caps);
+}
+
+/// Append-only walk (no sort/dedupe); pair with `finishCollect`.
+pub fn collectWalk(
+    a: std.mem.Allocator,
+    root: ast.Element,
+    components: *std.array_list.Managed([]const u8),
+    events: *std.array_list.Managed([]const u8),
+    requires_caps: *std.array_list.Managed([]const u8),
+    elements: *std.array_list.Managed(ElementMap),
+) !void {
+    try walk(a, root, components, events, requires_caps, elements);
 }
 
 fn walk(

@@ -353,7 +353,15 @@ pub fn render(a: std.mem.Allocator, scene: *const Scene, opts: RenderOptions) !R
         };
     }
     const boxes = try ta.alloc(layout.Box, scene.nodes.items.len);
-    try layout.layout(layout_nodes, boxes, .{ .width = @floatFromInt(opts.width), .height = @floatFromInt(opts.height) }, null, null);
+    // Memoized layout (audit): ancestors re-measuring whole subtrees made
+    // deep scenes O(N*depth); scratch is a pow2 hash table over node ids.
+    var memo_cap: usize = 16;
+    while (memo_cap < layout_nodes.len * 2) memo_cap *= 2;
+    if (ta.alloc(layout.MemoEntry, memo_cap)) |memo| {
+        try layout.layoutMemo(layout_nodes, boxes, memo, .{ .width = @floatFromInt(opts.width), .height = @floatFromInt(opts.height) }, null, null);
+    } else |_| {
+        try layout.layout(layout_nodes, boxes, .{ .width = @floatFromInt(opts.width), .height = @floatFromInt(opts.height) }, null, null);
+    }
 
     var commands = std.array_list.Managed(DrawCommand).init(a);
     errdefer commands.deinit();

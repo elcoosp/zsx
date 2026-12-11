@@ -693,6 +693,11 @@ pub fn suggestClass(a: std.mem.Allocator, token: []const u8) !?Suggestion {
     var best_d: usize = max_dist + 1;
     const consider = struct {
         fn f(a_: std.mem.Allocator, token_: []const u8, cand: []const u8, best_: *?[]const u8, best_d_: *usize) !void {
+            // Length-diff lower bound: candidates that cannot beat the
+            // current best skip the O(L^2) distance entirely (audit:
+            // suggestClass was ~300x a class parse, dominated by this).
+            const len_diff = if (cand.len > token_.len) cand.len - token_.len else token_.len - cand.len;
+            if (len_diff >= best_d_.*) return;
             const d = editDistance(token_, cand);
             if (d < best_d_.*) {
                 best_d_.* = d;
@@ -702,11 +707,12 @@ pub fn suggestClass(a: std.mem.Allocator, token: []const u8) !?Suggestion {
     }.f;
     for (class_names) |cand| try consider(a, token, cand, &best, &best_d);
     // Full palette candidates: bg-<hue>-<shade>, text-<hue>-<shade>.
+    // Stack-buffer formatted (no per-candidate allocation).
     inline for (@typeInfo(tables.palette).@"struct".field_names) |hue| {
         for (tables.shade_steps) |shade| {
             for ([_][]const u8{ "bg-", "text-" }) |prefix| {
-                const cand = try std.fmt.allocPrint(a, "{s}{s}-{d}", .{ prefix, hue, shade });
-                defer a.free(cand);
+                var buf: [48]u8 = undefined;
+                const cand = std.fmt.bufPrint(&buf, "{s}{s}-{d}", .{ prefix, hue, shade }) catch continue;
                 try consider(a, token, cand, &best, &best_d);
             }
         }
@@ -714,8 +720,8 @@ pub fn suggestClass(a: std.mem.Allocator, token: []const u8) !?Suggestion {
     // Spacing-scale families.
     for (tables.spacing_steps) |step| {
         for ([_][]const u8{ "p-", "px-", "py-", "pt-", "pr-", "pb-", "pl-", "m-", "mx-", "my-", "mt-", "mr-", "mb-", "ml-", "gap-", "w-", "h-", "min-w-", "max-w-", "min-h-", "max-h-" }) |prefix| {
-            const cand = try std.fmt.allocPrint(a, "{s}{s}", .{ prefix, step.key });
-            defer a.free(cand);
+            var buf: [48]u8 = undefined;
+            const cand = std.fmt.bufPrint(&buf, "{s}{s}", .{ prefix, step.key }) catch continue;
             try consider(a, token, cand, &best, &best_d);
         }
     }

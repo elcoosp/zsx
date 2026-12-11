@@ -18,7 +18,7 @@ const diag = checker.diag;
 const preprocess = checker.preprocess;
 const lossless = checker.lossless;
 
-const Kind = enum { gen, gen_playground, check, fmt, render, lossless, reparse };
+const Kind = enum { gen, gen_playground, gen_manyblocks, check, fmt, render, lossless, reparse };
 
 const Case = struct {
     name: []const u8,
@@ -59,6 +59,8 @@ pub fn main(init: std.process.Init) !void {
     if (smoke) {
         try cases.append(.{ .name = "gen_1k", .kind = .gen, .lines = 1000, .iterations = 3 });
         try cases.append(.{ .name = "gen_playground", .kind = .gen_playground, .lines = 0, .iterations = 3 });
+        try cases.append(.{ .name = "gen_manyblocks", .kind = .gen_manyblocks, .lines = 800, .iterations = 3 });
+        try cases.append(.{ .name = "fmt_16k", .kind = .fmt, .lines = 16000, .iterations = 3 });
         try cases.append(.{ .name = "check_1k", .kind = .check, .lines = 1000, .iterations = 3 });
         try cases.append(.{ .name = "fmt_1k", .kind = .fmt, .lines = 1000, .iterations = 3 });
         try cases.append(.{ .name = "render_1k", .kind = .render, .lines = 1000, .iterations = 3 });
@@ -67,6 +69,8 @@ pub fn main(init: std.process.Init) !void {
     } else {
         try cases.append(.{ .name = "gen_1k", .kind = .gen, .lines = 1000, .iterations = 10 });
         try cases.append(.{ .name = "gen_playground", .kind = .gen_playground, .lines = 0, .iterations = 10 });
+        try cases.append(.{ .name = "gen_manyblocks", .kind = .gen_manyblocks, .lines = 6400, .iterations = 5 });
+        try cases.append(.{ .name = "fmt_16k", .kind = .fmt, .lines = 16000, .iterations = 5 });
         try cases.append(.{ .name = "gen_10k", .kind = .gen, .lines = 10_000, .iterations = 5 });
         try cases.append(.{ .name = "check_1k", .kind = .check, .lines = 1000, .iterations = 10 });
         try cases.append(.{ .name = "fmt_1k", .kind = .fmt, .lines = 1000, .iterations = 10 });
@@ -80,6 +84,9 @@ pub fn main(init: std.process.Init) !void {
     try json.appendSlice("{\n  \"schema\": 1,\n  \"metric\": \"wall_ns\",\n  \"cases\": {\n");
     for (case_slice, 0..) |*c, idx| {
         var src = if (c.kind == .render) try syntheticBroken(a, c.lines) else try synthetic(a, c.lines);
+        if (c.kind == .gen_manyblocks) {
+            src = try manyBlocks(a, c.lines);
+        }
         if (c.kind == .gen_playground) {
             src = try dir.readFileAlloc(io, "src/views/playground.zsx", a, .limited(10 * 1024 * 1024));
             c.lines = std.mem.count(u8, src, "\n") + 1;
@@ -101,7 +108,7 @@ pub fn main(init: std.process.Init) !void {
             var work: usize = 0;
             const t0 = std.Io.Clock.Timestamp.now(io, .awake);
             switch (c.kind) {
-                .gen, .gen_playground => {
+                .gen, .gen_playground, .gen_manyblocks => {
                     const body = try preprocess.preprocess(a, src, if (c.kind == .gen_playground) "src/views/playground.zsx" else "synthetic.zsx", 0);
                     work = body.len;
                 },
@@ -141,7 +148,7 @@ pub fn main(init: std.process.Init) !void {
             const ns: u64 = @intCast(@max(0, t0.durationTo(t1).raw.nanoseconds));
             if (ns < best) best = ns;
             switch (c.kind) {
-                .gen, .gen_playground => out_len = work,
+                .gen, .gen_playground, .gen_manyblocks => out_len = work,
                 .check => diag_count = work,
                 .lossless => out_len = src.len,
                 .reparse => out_len = reparse_new.len,
@@ -160,7 +167,7 @@ pub fn main(init: std.process.Init) !void {
 
         try json.appendSlice(if (idx == 0) "" else ",\n");
         const line = switch (c.kind) {
-            .gen, .gen_playground, .fmt, .render, .lossless, .reparse => try std.fmt.allocPrint(
+            .gen, .gen_playground, .gen_manyblocks, .fmt, .render, .lossless, .reparse => try std.fmt.allocPrint(
                 a,
                 "    \"{s}\": {{ \"input_lines\": {d}, \"input_bytes\": {d}, \"output_bytes\": {d}, \"ns\": {d}, \"mb_per_s\": {d:.2} }}",
                 .{ c.name, c.lines, src.len, out_len, best, mb_per_s },
@@ -173,7 +180,7 @@ pub fn main(init: std.process.Init) !void {
         };
         try json.appendSlice(line);
         const label = switch (c.kind) {
-            .gen, .gen_playground => "gen",
+            .gen, .gen_playground, .gen_manyblocks => "gen",
             .check => "check",
             .fmt => "fmt",
             .render => "render",
@@ -207,6 +214,16 @@ fn editTarget(a: std.mem.Allocator, src: []const u8) !struct { src: []const u8, 
     try out.appendSlice(inserted);
     try out.appendSlice(src[start + "row".len ..]);
     return .{ .src = try out.toOwnedSlice(), .edit = .{ .start = start, .end = start + "row".len, .inserted_len = inserted.len } };
+}
+
+fn manyBlocks(a: std.mem.Allocator, blocks: usize) ![]const u8 {
+    var out = std.array_list.Managed(u8).init(a);
+    try out.appendSlice("const std = @import(\"std\");\n");
+    var i: usize = 0;
+    while (i < blocks) : (i += 1) {
+        try out.appendSlice(try std.fmt.allocPrint(a, "pub fn view{d}(ui: anytype, c: anytype, ctx: anytype) void {{ zsx!{{ <label>x</label> }} }}\n", .{i}));
+    }
+    return out.toOwnedSlice();
 }
 
 fn synthetic(a: std.mem.Allocator, lines: usize) ![]const u8 {

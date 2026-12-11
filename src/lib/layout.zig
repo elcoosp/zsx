@@ -127,7 +127,38 @@ pub fn layout(
     const root_w = resolve(root.width, viewport.width) orelse viewport.width;
     const root_h = resolve(root.height, viewport.height) orelse viewport.height;
     const root_box = Box{ .x = 0, .y = 0, .width = clampAxis(root_w, root.min_width, root.max_width), .height = clampAxis(root_h, root.min_height, root.max_height) };
-    try place(nodes, boxes, 0, root_box, measure, ctx, 0);
+    try place(nodes, boxes, 0, root_box, measure, ctx, 0, null);
+}
+
+/// One memo slot for `layoutMemo`: keyed by (node, available w/h bits).
+pub const MemoEntry = struct {
+    idx: u32 = 0,
+    avail_w: u32 = 0,
+    avail_h: u32 = 0,
+    size: SizeF = .{},
+    valid: bool = false,
+};
+
+/// Like `layout`, but memoizes subtree measurements in caller-provided
+/// `memo` scratch (open-addressed; length should be a power of two >=
+/// nodes.len). Without it, ancestors re-measure whole subtrees, making
+/// deep trees O(N*depth) (audit). `layout` itself stays allocation-free.
+pub fn layoutMemo(
+    nodes: []const Node,
+    boxes: []Box,
+    memo: []MemoEntry,
+    viewport: Viewport,
+    measure: ?MeasureFn,
+    ctx: ?*anyopaque,
+) Error!void {
+    if (nodes.len == 0) return;
+    if (boxes.len < nodes.len) return error.OutputTooSmall;
+    for (memo) |*e| e.* = .{};
+    const root = nodes[0].style;
+    const root_w = resolve(root.width, viewport.width) orelse viewport.width;
+    const root_h = resolve(root.height, viewport.height) orelse viewport.height;
+    const root_box = Box{ .x = 0, .y = 0, .width = clampAxis(root_w, root.min_width, root.max_width), .height = clampAxis(root_h, root.min_height, root.max_height) };
+    try place(nodes, boxes, 0, root_box, measure, ctx, 0, memo);
 }
 
 fn place(
@@ -138,6 +169,7 @@ fn place(
     measure: ?MeasureFn,
     ctx: ?*anyopaque,
     depth: usize,
+    memo: ?[]MemoEntry,
 ) Error!void {
     if (idx >= nodes.len) return error.InvalidNode;
     if (depth > nodes.len) return error.Cycle;
@@ -163,7 +195,7 @@ fn place(
         if (child.style.flex_grow > 0) grow_total += child.style.flex_grow;
     }
     if (flow_count == 0) {
-        try placeAbsolute(nodes, boxes, node, content, measure, ctx, depth);
+        try placeAbsolute(nodes, boxes, node, content, measure, ctx, depth, memo);
         return;
     }
     const gaps: f32 = style.gap * @as(f32, @floatFromInt(flow_count - 1));
@@ -171,11 +203,20 @@ fn place(
     const main = axisOf(style.direction);
     var base_main: f32 = 0;
     var max_cross: f32 = 0;
+    // Measure each flow child once and reuse below (audit: children were
+    // measured twice per place() call, subtrees re-measured per ancestor).
+    var sizes_buf: [64]SizeF = undefined;
+    const stored: ?[]SizeF = if (flow_count <= sizes_buf.len) sizes_buf[0..flow_count] else null;
+    var stored_i: usize = 0;
     for (node.children) |child_idx| {
         if (child_idx >= nodes.len) return error.InvalidNode;
         const child = childAt(nodes, child_idx);
         if (child.style.absolute) continue;
-        const size = measureNode(nodes, child_idx, content_size, measure, ctx, depth + 1);
+        const size = measureMemo(nodes, child_idx, content_size, measure, ctx, depth + 1, memo);
+        if (stored) |st| {
+            st[stored_i] = size;
+            stored_i += 1;
+        }
         base_main += main.pick(size);
         max_cross = @max(max_cross, crossOf(style.direction).pick(size));
     }
@@ -195,11 +236,13 @@ fn place(
         .column => content.y,
     } + justify.leading;
 
+    var place_i: usize = 0;
     for (node.children) |child_idx| {
         if (child_idx >= nodes.len) return error.InvalidNode;
         const child = childAt(nodes, child_idx);
         if (child.style.absolute) continue;
-        const size = measureNode(nodes, child_idx, content_size, measure, ctx, depth + 1);
+        const size = if (stored) |st| st[place_i] else measureMemo(nodes, child_idx, content_size, measure, ctx, depth + 1, memo);
+        place_i += 1;
         var child_main = main.pick(size);
         if (grow_total > 0 and child.style.flex_grow > 0) {
             child_main += grow_extra * (child.style.flex_grow / grow_total);
@@ -222,11 +265,11 @@ fn place(
                 .height = child_main,
             },
         };
-        try place(nodes, boxes, child_idx, child_box, measure, ctx, depth + 1);
+        try place(nodes, boxes, child_idx, child_box, measure, ctx, depth + 1, memo);
         cursor += child_main + style.gap + justify.between;
     }
 
-    try placeAbsolute(nodes, boxes, node, content, measure, ctx, depth);
+    try placeAbsolute(nodes, boxes, node, content, measure, ctx, depth, memo);
 }
 
 const Axis = enum {
@@ -311,20 +354,54 @@ fn placeAbsolute(
     measure: ?MeasureFn,
     ctx: ?*anyopaque,
     depth: usize,
+    memo: ?[]MemoEntry,
 ) Error!void {
     for (node.children) |child_idx| {
         if (child_idx >= nodes.len) return error.InvalidNode;
         const child = childAt(nodes, child_idx);
         if (!child.style.absolute) continue;
-        const size = measureNode(nodes, child_idx, .{ .width = content.width, .height = content.height }, measure, ctx, depth + 1);
+        const size = measureMemo(nodes, child_idx, .{ .width = content.width, .height = content.height }, measure, ctx, depth + 1, memo);
         const child_box = Box{
             .x = content.x + child.style.left,
             .y = content.y + child.style.top,
             .width = size.width,
             .height = size.height,
         };
-        try place(nodes, boxes, child_idx, child_box, measure, ctx, depth + 1);
+        try place(nodes, boxes, child_idx, child_box, measure, ctx, depth + 1, memo);
     }
+}
+
+fn measureMemo(
+    nodes: []const Node,
+    idx: u32,
+    available: SizeF,
+    measure: ?MeasureFn,
+    ctx: ?*anyopaque,
+    depth: usize,
+    memo: ?[]MemoEntry,
+) SizeF {
+    if (memo == null or memo.?.len == 0) return measureNode(nodes, idx, available, measure, ctx, depth, memo);
+    const table = memo.?;
+    const aw: u32 = @bitCast(available.width);
+    const ah: u32 = @bitCast(available.height);
+    var h: u32 = idx *% 0x9E3779B1;
+    h ^= aw *% 0x85EBCA6B;
+    h ^= ah *% 0xC2B2AE35;
+    const mask: usize = table.len - 1;
+    var slot: usize = h & mask;
+    var probes: usize = 0;
+    while (probes < table.len) : (probes += 1) {
+        const e = &table[slot];
+        if (!e.valid) {
+            const size = measureNode(nodes, idx, available, measure, ctx, depth, memo);
+            e.* = .{ .idx = idx, .avail_w = aw, .avail_h = ah, .size = size, .valid = true };
+            return size;
+        }
+        if (e.idx == idx and e.avail_w == aw and e.avail_h == ah) return e.size;
+        slot = (slot + 1) & mask;
+    }
+    // Table full of collisions: fall back to uncached measurement.
+    return measureNode(nodes, idx, available, measure, ctx, depth, memo);
 }
 
 fn measureNode(
@@ -334,6 +411,7 @@ fn measureNode(
     measure: ?MeasureFn,
     ctx: ?*anyopaque,
     depth: usize,
+    memo: ?[]MemoEntry,
 ) SizeF {
     if (idx >= nodes.len or depth > nodes.len) return .{};
     const node = nodes[idx];
@@ -365,7 +443,7 @@ fn measureNode(
         const child = childAt(nodes, child_idx);
         if (child.style.absolute) continue;
         flow_count += 1;
-        const size = measureNode(nodes, child_idx, inner, measure, ctx, depth + 1);
+        const size = measureMemo(nodes, child_idx, inner, measure, ctx, depth + 1, memo);
         sum_main += axisOf(style.direction).pick(size);
         max_cross = @max(max_cross, crossOf(style.direction).pick(size));
     }

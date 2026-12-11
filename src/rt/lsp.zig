@@ -72,16 +72,22 @@ const Doc = struct { text: []const u8, version: i64 = 0 };
 
 pub const Server = struct {
     gate: std.heap.ArenaAllocator,
+    /// Backing allocator for document texts (freed on replace/close/deinit;
+    /// the gate arena only owns map keys/growth — audit: per-keystroke
+    /// arena abandonment grew memory without bound).
+    gpa: std.mem.Allocator,
     docs: std.StringHashMapUnmanaged(Doc) = .empty,
     initialized: bool = false,
     shutdown_requested: bool = false,
     exit_requested: bool = false,
 
     pub fn init(gpa: std.mem.Allocator) Server {
-        return .{ .gate = std.heap.ArenaAllocator.init(gpa) };
+        return .{ .gate = std.heap.ArenaAllocator.init(gpa), .gpa = gpa };
     }
 
     pub fn deinit(self: *Server) void {
+        var it = self.docs.valueIterator();
+        while (it.next()) |v| self.gpa.free(v.text);
         self.gate.deinit();
     }
 
@@ -178,6 +184,7 @@ pub const Server = struct {
         if (std.mem.eql(u8, method, "textDocument/didClose")) {
             const td = paramObject(params, "textDocument") orelse return;
             const uri = paramString(td, "uri") orelse return;
+            if (self.docs.get(uri)) |old| self.gpa.free(old.text);
             _ = self.docs.remove(uri);
             try out.append(try notification(a, "textDocument/publishDiagnostics", PublishDiagnostics{ .uri = uri, .diagnostics = &.{} }));
             return;
@@ -307,9 +314,14 @@ pub const Server = struct {
     }
 
     fn setDoc(self: *Server, uri: []const u8, text: []const u8, version: i64) !void {
+        const owned_text = try self.gpa.dupe(u8, text);
+        if (self.docs.getPtr(uri)) |doc| {
+            self.gpa.free(doc.text);
+            doc.* = .{ .text = owned_text, .version = version };
+            return;
+        }
         const a = self.gate.allocator();
         const owned_uri = try a.dupe(u8, uri);
-        const owned_text = try a.dupe(u8, text);
         try self.docs.put(a, owned_uri, .{ .text = owned_text, .version = version });
     }
 
@@ -829,13 +841,15 @@ pub fn run(init: std.process.Init) !void {
     const out_file = std.Io.File.stdout();
 
     while (true) {
-        const body = readMessage(&r.interface, a) catch |e| switch (e) {
-            error.EndOfStream => return,
-            else => return e,
-        } orelse return;
+        // Per-message arena covers the body itself (audit: bodies were
+        // allocated from the process arena and never freed).
         var msg_arena = std.heap.ArenaAllocator.init(a);
         defer msg_arena.deinit();
         const ma = msg_arena.allocator();
+        const body = readMessage(&r.interface, ma) catch |e| switch (e) {
+            error.EndOfStream => return,
+            else => return e,
+        } orelse return;
         var out = std.array_list.Managed([]const u8).init(ma);
         try server.handleMessage(ma, body, &out);
         for (out.items) |msg| try writeMessage(io, out_file, msg);

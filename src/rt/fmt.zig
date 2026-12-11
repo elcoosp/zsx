@@ -106,21 +106,37 @@ pub fn formatMarkup(a: std.mem.Allocator, markup: []const u8, base_indent: usize
 /// Nesting depth at a structural byte offset, derived from CST containment.
 /// Returns null for text/expression lines and multiline-tag continuations:
 /// those are preserved byte-exact, matching the legacy formatter.
+/// Binary search for the (unique, by CST ordering) child whose span
+/// contains `off`. Replaces the linear sibling scan that made formatting
+/// O(n^2) on flat files (audit).
+fn childContaining(children: []const cst.Node, off: usize) ?cst.Node {
+    var lo: usize = 0;
+    var hi: usize = children.len;
+    while (lo < hi) {
+        const mid = lo + (hi - lo) / 2;
+        if (off < children[mid].span.off) {
+            hi = mid;
+        } else if (off >= children[mid].span.end) {
+            lo = mid + 1;
+        } else {
+            return children[mid];
+        }
+    }
+    return null;
+}
+
 fn cstDepthAt(node: cst.Node, base: usize, off: usize, src: []const u8) ?usize {
     switch (node.kind) {
         .block => {
-            for (node.children) |c| {
-                if (off >= c.span.off and off < c.span.end) return cstDepthAt(c, base + 1, off, src);
-            }
-            return null;
+            const c = childContaining(node.children, off) orelse return null;
+            return cstDepthAt(c, base + 1, off, src);
         },
         .element, .fragment, .control_if, .control_for, .control_switch => {
             if (off == node.span.off) return base;
             if (off < node.span.off or off >= node.span.end) return null;
             // Children own their closer line: recurse first so a nested
             // `</Card>` is attributed to the inner Card.
-            for (node.children) |c| {
-                if (off < c.span.off or off >= c.span.end) continue;
+            if (childContaining(node.children, off)) |c| {
                 if (c.kind == .control_close and off == c.span.off) return base;
                 if (cstDepthAt(c, base + 1, off, src)) |d| return d;
             }
@@ -220,9 +236,10 @@ fn formatMarkupScan(a: std.mem.Allocator, markup: []const u8, base_indent: usize
     const line_count = std.mem.count(u8, markup, "\n") + 1;
     var per_line = try a.alloc(std.array_list.Managed(scan.Token), line_count);
     for (per_line) |*l| l.* = std.array_list.Managed(scan.Token).init(a);
+    const scan_idx = try diag.LineIndex.build(a, markup);
     for (toks) |t| {
         if (t == .text or t == .expression or t == .junk) continue;
-        const ln = std.mem.count(u8, markup[0..t.off()], "\n");
+        const ln = scan_idx.lineCol(t.off()).line - 1;
         try per_line[ln].append(t);
     }
 

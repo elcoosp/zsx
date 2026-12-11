@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Performance
+- **Performance audit remediation.** Generation quadratic eliminated
+  (gen_10k 814 ms → 28 ms), many-blocks preprocess ~800×, formatter
+  O(n²) → linear (fmt_16k ~324 ms → 4.9 ms), `suggestClass` ~8×,
+  layout memoization (deep chains ~64×), raster border-band stroke and
+  interior fast paths (pixel-identical), LSP arena hygiene. New bench
+  guards `gen_manyblocks`/`fmt_16k`. Report: `docs/perf-audit-2026-12-11.md`.
+
 ### Security
 - **Independent audit remediation (F0–F11).** Depth cap (ZSX0028,
   stack-overflow DoS), `font_family` HTML/CSS injection sanitization,
