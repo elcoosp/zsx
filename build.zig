@@ -167,6 +167,29 @@ pub fn build(b: *std.Build) void {
         const install_cimgui = b.addInstallArtifact(b.addExecutable(.{ .name = "zsx-cimgui-hello", .root_module = cimgui_hello_mod }), .{});
         b.step("build-app-cimgui", "Build cimgui compile-check binary (real backend)").dependOn(&install_cimgui.step);
 
+        // Windowed cimgui (WP 6.4 depth): SDL3 window + OpenGL3 presenting
+        // live frames. SDL3 pinned identically to dvui's lazy dependency.
+        const sdl3_dep = b.dependency("sdl3", .{ .target = target, .optimize = optimize });
+        cimgui_mod.addIncludePath(sdl3_dep.artifact("SDL3").getEmittedIncludeTree());
+        cimgui_mod.linkLibrary(sdl3_dep.artifact("SDL3"));
+        cimgui_mod.addCMacro("IMGUI_IMPL_API", "extern \"C\"");
+        cimgui_mod.addCSourceFile(.{ .file = imguinz_dep.path("src/libc/cimgui/imgui/backends/imgui_impl_sdl3.cpp"), .flags = &.{} });
+        cimgui_mod.addCSourceFile(.{ .file = imguinz_dep.path("src/libc/cimgui/imgui/backends/imgui_impl_opengl3.cpp"), .flags = &.{} });
+        if (target.result.os.tag == .macos) {
+            cimgui_mod.linkFramework("OpenGL", .{});
+        }
+        const cimgui_window_mod = b.createModule(.{
+            .root_source_file = b.path("src/cimgui_window_hello.zig"),
+            .target = target,
+            .optimize = optimize,
+        });
+        cimgui_window_mod.addImport("cimgui", cimgui_mod);
+        cimgui_window_mod.addImport("sdl3", sdl3_dep.module("sdl3"));
+        cimgui_window_mod.addImport("shadcn", shadcn_mod);
+        for (views) |v| cimgui_window_mod.addImport(v.name, v.module);
+        const install_cimgui_window = b.addInstallArtifact(b.addExecutable(.{ .name = "zsx-cimgui-window", .root_module = cimgui_window_mod }), .{});
+        b.step("build-app-cimgui-window", "Build windowed cimgui binary (SDL3+OpenGL3, real backend)").dependOn(&install_cimgui_window.step);
+
         const build_all_step = b.step("build-all", "Build both real binaries");
         build_all_step.dependOn(&install_real.step);
         build_all_step.dependOn(&install_real_nanoui.step);

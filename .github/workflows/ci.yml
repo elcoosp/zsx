@@ -145,10 +145,16 @@ jobs:
         run: cd examples/todo && zig build build-dvui -Ddvui=true
       - name: Build Nanoui binary
         run: zig build build-app-nanoui -Dreal=true
+      - name: Build cimgui binaries (in-process + windowed)
+        run: |
+          zig build build-app-cimgui -Dreal=true
+          zig build build-app-cimgui-window -Dreal=true
       - name: Verify binaries exist
         run: |
           test -f zig-out/bin/zsx-hello-dvui
           test -f zig-out/bin/zsx-hello-nanoui
+          test -f zig-out/bin/zsx-cimgui-hello
+          test -f zig-out/bin/zsx-cimgui-window
 
   build-linux-dvui:
     runs-on: ubuntu-latest

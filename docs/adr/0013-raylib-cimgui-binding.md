@@ -31,8 +31,12 @@ slice.
    (`src/adapters/cimgui.zig`) maps the draw list onto
    `igGetWindowDrawList`/`ImDrawList_AddRectFilled`/`ImDrawList_AddText_Vec2`
    and the compile-check binary links and runs (context lifecycle).
-   Remaining: a platform backend (appimgui/impl_sdl3 from the same package)
-   to drive live frames.
+   Platform backend landed: `imgui_impl_sdl3` + `imgui_impl_opengl3`
+   from the same vendored package compiled into the cimgui module
+   (`IMGUI_IMPL_API=extern "C"`), SDL3 pinned identically to dvui's lazy
+   dependency. `zig build build-app-cimgui-window -Dreal=true` builds
+   `zsx-cimgui-window`, which opens a real SDL window + GL context and
+   presents live frames (verified locally: 3 frames, 96 draw vertices).
 3. Real raylib compilation is verified against a recording fake of the
    wrapper surface in tests. Wiring the real `raylib_zig` dependency into
    `build.zig.zon` (including its upstream URL) and a playground screenshot

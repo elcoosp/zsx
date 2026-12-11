@@ -28,7 +28,7 @@ jobs:
             zig-pkg
           key: ${{ runner.os }}-zig-${{ hashFiles('build.zig.zon') }}
       - name: Fuzz front-end
-        run: zig build fuzz -Dfuzz-iterations=${{ github.event.inputs.iterations || '1000000' }} -Dfuzz-seed=0x${{ github.run_id }}
+        run: zig build fuzz -Dfuzz-iterations=${{ github.event.inputs.iterations || '1000000' }} -Dfuzz-seed=${{ github.run_id }}
       - name: Upload failure corpus
         if: failure()
         uses: actions/upload-artifact@v4

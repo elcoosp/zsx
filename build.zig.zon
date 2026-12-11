@@ -17,6 +17,11 @@
             .hash = "imguinz-0.1.0-AnENdFS8OwO3h-Z98k5X4HyDX2a1pGo9LJZLGtVGW7Ba",
             .lazy = true,
         },
+        .sdl3 = .{
+            .url = "git+https://github.com/allyourcodebase/SDL#93a5342508d569040b62009de1a537b640744f1c",
+            .hash = "sdl-1.0.9+3.4.18-i4QD0fYKqgBZC-0Od02rDjyp6oz4wuuvfJm_j9fP4vK7",
+            .lazy = true,
+        },
         .nanoui = .{
             .url = "git+https://github.com/justrach/nanoui?ref=main#e26765e8422f0a719e3bb90d9d97067d92d495b7",
             .hash = "nanoui-0.12.0-we0KMbp2JQDpk0V0TsRtnyfRjh3MzkJUpBCekoD2YdOc",

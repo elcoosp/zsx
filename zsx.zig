@@ -255,7 +255,9 @@ pub fn discoverViewsRecursive(b: *std.Build, dir: []const u8, exclude: []const [
 
 fn walkViews(b: *std.Build, dir: []const u8, exclude: []const []const u8, recursive: bool, list: *std.array_list.Managed([]const u8)) void {
     const io = b.graph.io;
-    const d = std.Io.Dir.cwd().openDir(io, dir, .{ .iterate = true }) catch |e| {
+    // Open relative to this package's root dir handle, not the process cwd:
+    // as a dependency the configurer runs in the consumer's directory.
+    const d = b.root.root_dir.handle.openDir(io, dir, .{ .iterate = true }) catch |e| {
         std.debug.print("zsx: cannot scan view dir '{s}': {any}\n", .{ dir, e });
         @panic("zsx: view dir not found");
     };

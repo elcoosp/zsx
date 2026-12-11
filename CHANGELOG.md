@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- **XL batch 9.** Windowed cimgui presentation (SDL3+OpenGL3 live
+  frames in a real window, CI-wired) and CI repairs: decimal fuzz seed,
+  LF-forced checkouts for Windows goldens, package-root-relative view
+  discovery for dependency builds.
 - **XL batch 8 (remaining-items pass).** DOM hydration client + smoke
   (7.6), in-browser .zsx editor with the real checker/formatter in
   wasm, browser-verified (9.6), raylib screenshot run committed as
