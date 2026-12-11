@@ -2,12 +2,12 @@
   "schema": 1,
   "metric": "wall_ns",
   "cases": {
-    "gen_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 120136, "ns": 790431, "mb_per_s": 75.00 },
-    "gen_10k": { "input_lines": 10000, "input_bytes": 620158, "output_bytes": 1209137, "ns": 9330117, "mb_per_s": 63.39 },
-    "check_1k": { "input_lines": 1000, "input_bytes": 62158, "diagnostics": 0, "ns": 278329, "mb_per_s": 212.98 },
-    "fmt_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 62158, "ns": 971567, "mb_per_s": 61.01 },
-    "render_1k": { "input_lines": 1000, "input_bytes": 60558, "output_bytes": 57202, "ns": 398111, "mb_per_s": 145.07 },
-    "lossless_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 62158, "ns": 35834, "mb_per_s": 1654.25 },
-    "reparse_5k": { "input_lines": 5000, "input_bytes": 310158, "output_bytes": 310159, "ns": 226375, "mb_per_s": 1306.64 }
+    "gen_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 154874, "ns": 17442223, "mb_per_s": 3.40 },
+    "gen_10k": { "input_lines": 10000, "input_bytes": 620158, "output_bytes": 1544492, "ns": 851313497, "mb_per_s": 0.69 },
+    "check_1k": { "input_lines": 1000, "input_bytes": 62158, "diagnostics": 0, "ns": 2826747, "mb_per_s": 20.97 },
+    "fmt_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 62158, "ns": 2648339, "mb_per_s": 22.38 },
+    "render_1k": { "input_lines": 1000, "input_bytes": 60558, "output_bytes": 57202, "ns": 1364610, "mb_per_s": 42.32 },
+    "lossless_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 62158, "ns": 135383, "mb_per_s": 437.86 },
+    "reparse_5k": { "input_lines": 5000, "input_bytes": 310158, "output_bytes": 310159, "ns": 615805, "mb_per_s": 480.33 }
   }
 }

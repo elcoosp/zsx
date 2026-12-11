@@ -2,24 +2,24 @@
 <html lang="en"><head><meta charset="utf-8"><title>ZSX bench dashboard</title><style>body{font-family:system-ui,sans-serif;margin:2rem}table{border-collapse:collapse}td,th{border:1px solid #999;padding:.3rem .6rem}</style></head><body>
 <h1>ZSX benchmark baseline</h1>
 <table><tr><th>case</th><th>ns</th><th>MB/s</th><th>input bytes</th><th>output bytes</th></tr>
-<tr><td>check_1k</td><td>278329</td><td>212.98</td><td>62158</td><td>0</td></tr>
-<tr><td>fmt_1k</td><td>971567</td><td>61.01</td><td>62158</td><td>62158</td></tr>
-<tr><td>gen_10k</td><td>9330117</td><td>63.39</td><td>620158</td><td>1209137</td></tr>
-<tr><td>gen_1k</td><td>790431</td><td>75.00</td><td>62158</td><td>120136</td></tr>
-<tr><td>lossless_1k</td><td>35834</td><td>1654.25</td><td>62158</td><td>62158</td></tr>
-<tr><td>render_1k</td><td>398111</td><td>145.07</td><td>60558</td><td>57202</td></tr>
-<tr><td>reparse_5k</td><td>226375</td><td>1306.64</td><td>310158</td><td>310159</td></tr>
+<tr><td>check_1k</td><td>2826747</td><td>20.97</td><td>62158</td><td>0</td></tr>
+<tr><td>fmt_1k</td><td>2648339</td><td>22.38</td><td>62158</td><td>62158</td></tr>
+<tr><td>gen_10k</td><td>851313497</td><td>0.69</td><td>620158</td><td>1544492</td></tr>
+<tr><td>gen_1k</td><td>17442223</td><td>3.40</td><td>62158</td><td>154874</td></tr>
+<tr><td>lossless_1k</td><td>135383</td><td>437.86</td><td>62158</td><td>62158</td></tr>
+<tr><td>render_1k</td><td>1364610</td><td>42.32</td><td>60558</td><td>57202</td></tr>
+<tr><td>reparse_5k</td><td>615805</td><td>480.33</td><td>310158</td><td>310159</td></tr>
 </table>
 <h2>Trend vs previous baseline</h2>
 <p>Previous: <code>bench/history/2026-12-11.json</code></p>
 <table><tr><th>case</th><th>now ns</th><th>prev ns</th><th>delta</th></tr>
-<tr><td>check_1k</td><td>278329</td><td>278329</td><td>+0.0%</td></tr>
-<tr><td>fmt_1k</td><td>971567</td><td>971567</td><td>+0.0%</td></tr>
-<tr><td>gen_10k</td><td>9330117</td><td>9330117</td><td>+0.0%</td></tr>
-<tr><td>gen_1k</td><td>790431</td><td>790431</td><td>+0.0%</td></tr>
-<tr><td>lossless_1k</td><td>35834</td><td>35834</td><td>+0.0%</td></tr>
-<tr><td>render_1k</td><td>398111</td><td>398111</td><td>+0.0%</td></tr>
-<tr><td>reparse_5k</td><td>226375</td><td>226375</td><td>+0.0%</td></tr>
+<tr><td>check_1k</td><td>2826747</td><td>2826747</td><td>+0.0%</td></tr>
+<tr><td>fmt_1k</td><td>2648339</td><td>2648339</td><td>+0.0%</td></tr>
+<tr><td>gen_10k</td><td>851313497</td><td>851313497</td><td>+0.0%</td></tr>
+<tr><td>gen_1k</td><td>17442223</td><td>17442223</td><td>+0.0%</td></tr>
+<tr><td>lossless_1k</td><td>135383</td><td>135383</td><td>+0.0%</td></tr>
+<tr><td>render_1k</td><td>1364610</td><td>1364610</td><td>+0.0%</td></tr>
+<tr><td>reparse_5k</td><td>615805</td><td>615805</td><td>+0.0%</td></tr>
 </table>
 <p>Source: <code>bench/baseline.json</code> (schema 1, wall_ns). Regenerate with <code>zig build bench</code>, then <code>zig build bench-dashboard</code>.</p>
 </body></html>
