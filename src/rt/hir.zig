@@ -75,10 +75,17 @@ pub const View = struct {
 /// compiler pipeline may pass an already-lowered element to `build` instead.
 pub fn buildMarkup(a: std.mem.Allocator, markup: []const u8, src_key: []const u8, block_index: usize) !View {
     const diag = @import("diag.zig");
+    var list = diag.List.init(a);
+    return buildMarkupList(a, markup, src_key, block_index, &list);
+}
+
+/// Like `buildMarkup` but CST diagnostics (e.g. nesting-too-deep) are
+/// appended to the caller's list instead of being discarded.
+pub fn buildMarkupList(a: std.mem.Allocator, markup: []const u8, src_key: []const u8, block_index: usize, list: *@import("diag.zig").List) !View {
+    const diag = @import("diag.zig");
     const cst = @import("cst.zig");
     const idx = try diag.LineIndex.build(a, markup);
-    var list = diag.List.init(a);
-    const root = try cst.parse(a, markup, 0, src_key, idx, &list);
+    const root = try cst.parse(a, markup, 0, src_key, idx, list);
     if (list.hasErrors()) return error.ParseFailed;
     return build(a, try cst.lowerBlock(a, root), src_key, block_index, markup);
 }

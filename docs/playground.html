@@ -23,7 +23,8 @@ const input = document.getElementById("t");
 const out = document.getElementById("out");
 function frame() {
   const base = ex.zsx_buf_ptr();
-  const msg = enc.encode(input.value);
+  let msg = enc.encode(input.value);
+  if (msg.length > 4096) msg = msg.subarray(0, 4096); // cap: host buffer region (audit F10)
   new Uint8Array(ex.memory.buffer).set(msg, base + 4096);
   ex.zsx_set_text(base + 4096, msg.length);
   const len = ex.zsx_render();

@@ -297,12 +297,32 @@ const Emitter = struct {
     fn getSlotName(el: ast.Element) ![]const u8 {
         for (el.attributes) |attr| {
             if (std.mem.eql(u8, attr.name, "name")) return switch (attr.value) {
-                .string => |s| s,
+                .string => |s| if (isIdent(s)) s else error.ZsxParseError,
                 else => error.ZsxParseError,
             };
         }
         return error.ZsxParseError;
     }
+    /// Audit F3: names spliced into generated Zig as identifiers or field
+    /// names must actually be identifiers — quoted attr values can carry
+    /// arbitrary bytes (`}`, `;`, `=`) that must never cross into code.
+    fn isIdent(s: []const u8) bool {
+        if (s.len == 0) return false;
+        if (!(std.ascii.isAlphabetic(s[0]) or s[0] == '_')) return false;
+        for (s[1..]) |ch| {
+            if (!(std.ascii.isAlphanumeric(ch) or ch == '_')) return false;
+        }
+        return true;
+    }
+
+    fn isIdentPath(tag: []const u8) bool {
+        var it = std.mem.splitScalar(u8, tag, '.');
+        while (it.next()) |seg| {
+            if (!isIdent(seg)) return false;
+        }
+        return true;
+    }
+
     fn sanitizeTag(a: std.mem.Allocator, tag: []const u8) ![]const u8 {
         var out = std.array_list.Managed(u8).init(a);
         for (tag) |ch| {
@@ -382,11 +402,15 @@ const Emitter = struct {
     }
 
     fn attrFieldName(self: *Emitter, name: []const u8) ![]const u8 {
-        if (std.mem.indexOfScalar(u8, name, ':') == null) return name;
+        if (std.mem.indexOfScalar(u8, name, ':') == null) {
+            if (!isIdent(name)) return error.ZsxParseError;
+            return name;
+        }
         const buf = try self.a.dupe(u8, name);
         for (buf) |*ch| {
             if (ch.* == ':') ch.* = '_';
         }
+        if (!isIdent(buf)) return error.ZsxParseError;
         return buf;
     }
 
@@ -930,6 +954,7 @@ const Emitter = struct {
     }
 
     fn emitComponent(self: *Emitter, el: ast.Element, level: usize, base: usize, loops: []const Loop, is_path: bool) anyerror!EmitResult {
+        if (!isIdentPath(el.tag)) return error.ZsxParseError;
         const indent = try self.makeIndent(level);
 
         if (hasSlotChildren(el)) {
@@ -1124,7 +1149,7 @@ const Emitter = struct {
                     const as_idx = std.mem.indexOf(u8, body, " as ").?;
                     const items = std.mem.trim(u8, body[0..as_idx], " \t\n\r");
                     const binding = std.mem.trim(u8, body[as_idx + 4 ..], " \t\n\r");
-                    if (items.len == 0 or binding.len == 0) return error.ZsxParseError;
+                    if (items.len == 0 or binding.len == 0 or !isIdent(binding)) return error.ZsxParseError;
                     const idx_name = try std.fmt.allocPrint(self.a, "idx_{d}", .{loops.items.len});
                     try writeFmt(self.a, &code, "{s}for ({s}, 0..) |{s}, {s}| {{\n", .{ try self.makeIndent(level), items, binding, idx_name });
                     try loops.append(.{ .value = binding, .index = idx_name });

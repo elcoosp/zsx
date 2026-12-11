@@ -513,6 +513,14 @@ fn lintNode(node: Node, base: usize, idx: diag.LineIndex, file: []const u8, list
 /// it. Malformed markup is ignored here — the structural pass already
 /// reported it, and a second parser error would only add noise.
 pub fn lintMarkup(a: std.mem.Allocator, markup: []const u8, base: usize, idx: diag.LineIndex, file: []const u8, list: *diag.List) !Stats {
-    const view = hir.buildMarkup(a, markup, file, 0) catch return .{};
+    // Filtered: only depth-cap diagnostics pass through — the structural
+    // checker pass already reports other CST errors (no double-reporting).
+    var local = diag.List.init(a);
+    const view = hir.buildMarkupList(a, markup, file, 0, &local) catch {
+        for (local.items.items) |d| {
+            if (d.code == .nesting_too_deep) try list.add(d);
+        }
+        return .{};
+    };
     return lint(a, view, base, idx, file, list);
 }

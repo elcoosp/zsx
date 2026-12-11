@@ -47,10 +47,18 @@ a full external audit is tracked for the RC phase.
   crash (`zig build fuzz -Dfuzz-iterations=1000000`); nightly 10^6
   workflow runs in CI.
 
+## Independent audit (2026-12-11)
+
+A fresh-context independent review was performed and every confirmed
+finding (F0–F11) fixed with regression tests; suspected/residual items
+S1–S6 are tracked there. Full report: `docs/security-audit-2026-12-11.md`.
+This was an independent-model review, not a human audit firm — that
+engagement remains open below.
+
 ## Open items
 
-- External audit by an independent reviewer before 1.0 (not yet engaged —
-  this document is the self-audit evidence pack for whoever takes it on);
+- Human external audit by an independent firm before 1.0 (this document
+  plus the 2026-12-11 audit report are the evidence pack);
   wasm sandbox boundary review with WP 7.5 depth (DOM ops);
   cimgui/raylib platform backends run with the host process's privileges
   like every other adapter (no sandbox claimed).

@@ -23,24 +23,52 @@ pub fn main(init: std.process.Init) !void {
     while (i < args.len) : (i += 1) {
         if (std.mem.eql(u8, args[i], "--input")) {
             i += 1;
+            if (i >= args.len) {
+                std.debug.print("zsx-gen: missing value for {s}\n", .{args[i - 1]});
+                return error.BadArgs;
+            }
             input = args[i];
         } else if (std.mem.eql(u8, args[i], "--output")) {
             i += 1;
+            if (i >= args.len) {
+                std.debug.print("zsx-gen: missing value for {s}\n", .{args[i - 1]});
+                return error.BadArgs;
+            }
             output = args[i];
         } else if (std.mem.eql(u8, args[i], "--src-name")) {
             i += 1;
+            if (i >= args.len) {
+                std.debug.print("zsx-gen: missing value for {s}\n", .{args[i - 1]});
+                return error.BadArgs;
+            }
             src_name = args[i];
         } else if (std.mem.eql(u8, args[i], "--strategy")) {
             i += 1;
+            if (i >= args.len) {
+                std.debug.print("zsx-gen: missing value for {s}\n", .{args[i - 1]});
+                return error.BadArgs;
+            }
             strategy = args[i];
         } else if (std.mem.eql(u8, args[i], "--map")) {
             i += 1;
+            if (i >= args.len) {
+                std.debug.print("zsx-gen: missing value for {s}\n", .{args[i - 1]});
+                return error.BadArgs;
+            }
             map_path = args[i];
         } else if (std.mem.eql(u8, args[i], "--caps")) {
             i += 1;
+            if (i >= args.len) {
+                std.debug.print("zsx-gen: missing value for {s}\n", .{args[i - 1]});
+                return error.BadArgs;
+            }
             caps_arg = args[i];
         } else if (std.mem.eql(u8, args[i], "--file-index")) {
             i += 1;
+            if (i >= args.len) {
+                std.debug.print("zsx-gen: missing value for {s}\n", .{args[i - 1]});
+                return error.BadArgs;
+            }
             file_index = std.fmt.parseInt(usize, args[i], 10) catch {
                 std.debug.print("zsx-gen: bad --file-index '{s}'\n", .{args[i]});
                 return error.BadArgs;

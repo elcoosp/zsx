@@ -571,7 +571,22 @@ pub fn Adapter(comptime W: type) type {
             if (opts.color_text_token) |t| {
                 emit(&buf, &len, &started, "color:var(--zsx-{s});", .{@tagName(t)});
             } else if (opts.color_text) |ct| emit(&buf, &len, &started, "color:rgb({d},{d},{d});", .{ ct.r, ct.g, ct.b });
-            if (opts.font_family) |ff| emit(&buf, &len, &started, "font-family:{s};", .{ff});
+            if (opts.font_family) |ff| {
+                // Audit F2: font stacks can be attacker-influenced (theme
+                // files, app data). Emit only a safe charset so the value
+                // can never break out of the style attribute or inject
+                // extra declarations into atomic-CSS rules.
+                var clean: [256]u8 = undefined;
+                var clen: usize = 0;
+                for (ff) |ch| {
+                    const ok = std.ascii.isAlphanumeric(ch) or ch == ' ' or ch == '-' or ch == '_' or ch == ',' or ch == '\'' or ch == '(' or ch == ')';
+                    if (ok and clen < clean.len) {
+                        clean[clen] = ch;
+                        clen += 1;
+                    }
+                }
+                if (clen > 0) emit(&buf, &len, &started, "font-family:{s};", .{clean[0..clen]});
+            }
             if (opts.font_size) |fs| emit(&buf, &len, &started, "font-size:{d}px;", .{@as(u32, @intFromFloat(fs))});
             if (opts.margin) |m| emit(&buf, &len, &started, "margin:{d}px {d}px;", .{ @as(u32, @intFromFloat(m.y)), @as(u32, @intFromFloat(m.x)) });
             if (opts.width) |w| emitSize(&buf, &len, &started, "width", w);
@@ -830,6 +845,14 @@ test "html adapter: attribute values cannot break out (XSS suite, WP 7.3)" {
     A.textEntry(&c, &buf, .{ .placeholder = "\" onmouseover=\"alert(1)" });
     const out = c.output();
     try std.testing.expect(std.mem.indexOf(u8, out, "\" onmouseover=") == null);
+    // Audit F2: font_family flows into style="..." / atomic CSS raw —
+    // breakout characters must be stripped at the adapter boundary.
+    var c2: TestWriter = .{};
+    A.text(&c2, "Hi", .{ .font_family = "x\" onmouseover=\"alert(1);background:url(javascript:1)" });
+    const out2 = c2.output();
+    try std.testing.expect(std.mem.indexOf(u8, out2, "\" onmouseover=") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out2, "javascript:") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out2, "font-family:x") != null);
     try std.testing.expect(std.mem.indexOf(u8, out, "&quot;") != null);
     try std.testing.expect(std.mem.indexOf(u8, out, "<script") == null);
 }

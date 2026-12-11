@@ -26,3 +26,4 @@ Every emitted `ZSX0xxx` diagnostic has a page here. Run `zsx explain ZSX0001` to
 - [ZSX0025 — a11y missing name](ZSX0025.md)
 - [ZSX0026 — a11y focus trap](ZSX0026.md)
 - [ZSX0027 — a11y low contrast](ZSX0027.md)
+- [ZSX0028 — nesting too deep](ZSX0028.md)

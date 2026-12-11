@@ -43,6 +43,10 @@ export fn zsx_scratch_cap() usize {
 /// Check `source`; diagnostics written to the static buffer, returns length.
 /// Clean source yields exactly "ok\n".
 export fn zsx_check(src_ptr: [*]const u8, src_len: usize) usize {
+    // Audit F10: never form a slice from unvalidated host length/pointer.
+    if (@intFromPtr(src_ptr) != @intFromPtr(&scratch[0]) or src_len > scratch.len) {
+        return copyOut("error: source must be in the scratch buffer (see zsx_scratch_ptr)\n");
+    }
     const a = resetArena();
     const source = src_ptr[0..src_len];
     var list = checker.diag.List.init(a);
@@ -60,6 +64,9 @@ export fn zsx_check(src_ptr: [*]const u8, src_len: usize) usize {
 
 /// Format `source` with the native formatter; returns length written.
 export fn zsx_format(src_ptr: [*]const u8, src_len: usize) usize {
+    if (@intFromPtr(src_ptr) != @intFromPtr(&scratch[0]) or src_len > scratch.len) {
+        return copyOut("error: source must be in the scratch buffer (see zsx_scratch_ptr)\n");
+    }
     const a = resetArena();
     const formatted = checker.fmt.formatSource(a, src_ptr[0..src_len], .{}) catch {
         return copyOut(src_ptr[0..src_len]);

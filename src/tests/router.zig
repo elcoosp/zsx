@@ -32,6 +32,14 @@ test "web: path resolution rejects traversal and maps index" {
     try std.testing.expectEqualStrings("app.css", css);
     try std.testing.expectError(error.Traversal, web.resolvePath(a, "/../secret"));
     try std.testing.expectError(error.Traversal, web.resolvePath(a, "/a/../../b"));
+    // Audit F4: Windows backslash traversal, percent-encoded traversal,
+    // and drive-letter tricks are all rejected before touching the fs.
+    try std.testing.expectError(error.Traversal, web.resolvePath(a, "/..\\secret.txt"));
+    try std.testing.expectError(error.Traversal, web.resolvePath(a, "/%2e%2e/secret"));
+    try std.testing.expectError(error.Traversal, web.resolvePath(a, "/C:/windows/win.ini"));
+    try std.testing.expect(web.isContained("/srv/www", "/srv/www/index.html"));
+    try std.testing.expect(!web.isContained("/srv/www", "/srv/www-evil/secret"));
+    try std.testing.expect(!web.isContained("/srv/www", "/etc/passwd"));
     try std.testing.expectEqualStrings("text/css", web.contentTypeFor("x.css"));
     try std.testing.expectEqualStrings("application/wasm", web.contentTypeFor("x.wasm"));
 }

@@ -183,7 +183,18 @@ fn runInspect(init: std.process.Init, rest: []const []const u8) !void {
                     };
                     var body = std.array_list.Managed(u8).init(a);
                     for (resp.body) |ch| {
-                        if (ch == '\n') try body.appendSlice("\\n") else if (ch == '"') try body.appendSlice("\\\"") else try body.append(ch);
+                        // Full JSON string escaping (audit F5): raw markup
+                        // expressions in dumps must not corrupt framing.
+                        switch (ch) {
+                            '"' => try body.appendSlice("\\\""),
+                            '\\' => try body.appendSlice("\\\\"),
+                            '\n' => try body.appendSlice("\\n"),
+                            '\r' => try body.appendSlice("\\r"),
+                            '\t' => try body.appendSlice("\\t"),
+                            else => if (ch < 0x20) {
+                                try body.appendSlice(try std.fmt.allocPrint(a, "\\u{d:0>4}", .{ch}));
+                            } else try body.append(ch),
+                        }
                     }
                     try writer.interface.writeAll(try std.fmt.allocPrint(a, "{{\"ok\":{s},\"body\":\"{s}\"}}\n", .{ if (resp.ok) "true" else "false", body.items }));
                     try writer.interface.flush();

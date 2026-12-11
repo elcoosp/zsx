@@ -169,8 +169,12 @@ pub fn decodeMappings(a: std.mem.Allocator, vlq: []const u8) ![]Point {
             _ = try decodeVlq(segment, &idx);
             const sl = try decodeVlq(segment, &idx);
             const sc = try decodeVlq(segment, &idx);
-            prev_line += sl;
-            prev_col += sc;
+            const line_sum = @addWithOverflow(prev_line, sl);
+            if (line_sum[1] != 0) return error.InvalidVlq;
+            prev_line = line_sum[0];
+            const col_sum = @addWithOverflow(prev_col, sc);
+            if (col_sum[1] != 0) return error.InvalidVlq;
+            prev_col = col_sum[0];
             if (prev_line >= 0 and prev_col >= 0) {
                 try out.append(.{
                     .generated_line = generated_line,
@@ -187,20 +191,23 @@ pub fn decodeMappings(a: std.mem.Allocator, vlq: []const u8) ![]Point {
 }
 
 fn decodeVlq(s: []const u8, idx: *usize) !i64 {
-    var result: i64 = 0;
-    var shift: u6 = 0;
+    // u64 accumulator + usize shift: the previous u6 shift wrapped at 65
+    // before its own guard could fire (audit F7).
+    var result: u64 = 0;
+    var shift: usize = 0;
     while (idx.* < s.len) {
         const c = s[idx.*];
         idx.* += 1;
         const v = vlqValue(c) orelse return error.InvalidVlq;
-        result |= @as(i64, v & 31) << shift;
+        if (shift > 60) return error.InvalidVlq;
+        result |= @as(u64, v & 31) << @intCast(shift);
         if (v & 32 == 0) {
             const negative = result & 1 != 0;
             result >>= 1;
-            return if (negative) -result else result;
+            const mag: i64 = @intCast(@min(result, @as(u64, @intCast(std.math.maxInt(i64)))));
+            return if (negative) -mag else mag;
         }
         shift += 5;
-        if (shift > 60) return error.InvalidVlq;
     }
     return error.InvalidVlq;
 }
@@ -502,4 +509,13 @@ test "sourcemap: decodeMappings reverses encodeMappings" {
     try std.testing.expectEqual(@as(usize, 3), decoded[1].generated_line);
     try std.testing.expectEqual(@as(usize, 5), decoded[1].source_line);
     try std.testing.expectEqual(@as(usize, 8), decoded[1].source_col);
+}
+
+test "sourcemap VLQ: over-long continuation sequences error instead of wrapping (audit F7)" {
+    const a = std.testing.allocator;
+    var idx: usize = 0;
+    // 20 continuation chars ('g' = 32: continuation bit set, value 0).
+    try std.testing.expectError(error.InvalidVlq, decodeVlq("gggggggggggggggggggg", &idx));
+    // And decodeMappings over such a segment errors, never panics.
+    try std.testing.expectError(error.InvalidVlq, decodeMappings(a, "ggggggggggggg"));
 }

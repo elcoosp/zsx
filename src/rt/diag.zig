@@ -83,6 +83,11 @@ pub const Code = enum(u16) {
     /// Statically resolvable text/background color pair below the WCAG
     /// contrast threshold (WP 4.8). Warning.
     a11y_low_contrast = 27,
+    /// Markup nested deeper than the front-end depth cap (512). Error:
+    /// every downstream consumer recurses on tree depth, so unbounded
+    /// nesting is a stack-exhaustion denial of service on untrusted
+    /// `.zsx` input (security audit F1).
+    nesting_too_deep = 28,
 
     /// `ZSX0xxx` string form, zero-padded to four digits.
     pub fn number(self: Code) u16 {
@@ -113,6 +118,7 @@ pub const Code = enum(u16) {
             .text_in_layout_container => "text-in-layout-container",
             .zig_syntax => "zig-syntax",
             .invalid_prop_value => "invalid-prop-value",
+            .nesting_too_deep => "nesting-too-deep",
             .a11y_missing_name => "a11y-missing-name",
             .a11y_focus_trap => "a11y-focus-trap",
             .a11y_low_contrast => "a11y-low-contrast",

@@ -843,9 +843,17 @@ pub fn run(init: std.process.Init) !void {
     }
 }
 
+/// Hard cap on one LSP message body (audit F6): the transport is stdio
+/// from the user's editor, but an unbounded Content-Length must not be
+/// able to force a giant allocation.
+const max_message_bytes: usize = 64 * 1024 * 1024;
+
 fn readMessage(r: *std.Io.Reader, a: std.mem.Allocator) !?[]u8 {
     var content_length: ?usize = null;
+    var header_lines: usize = 0;
     while (true) {
+        header_lines += 1;
+        if (header_lines > 32) return error.MessageTooLarge;
         const line = r.takeDelimiterInclusive('\n') catch |e| switch (e) {
             error.EndOfStream => return null,
             else => return e,
@@ -857,6 +865,7 @@ fn readMessage(r: *std.Io.Reader, a: std.mem.Allocator) !?[]u8 {
         }
     }
     const n = content_length orelse return error.MissingContentLength;
+    if (n > max_message_bytes) return error.MessageTooLarge;
     return try r.readAllocAll(a, n);
 }
 

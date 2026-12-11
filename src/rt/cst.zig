@@ -88,6 +88,7 @@ const Parser = struct {
     list: *diag.List,
     toks: []const scan.Token,
     stack: std.array_list.Managed(Frame),
+    depth_reported: bool = false,
     src: []const u8,
     base: usize,
 
@@ -150,7 +151,21 @@ const Parser = struct {
         return self.src[t.off() - self.base .. t.end() - self.base];
     }
 
-    fn push(self: *Parser, kind: Kind, tag: []const u8, attrs: []const scan.Attr, raw: []const u8, start: usize) !void {
+    /// Maximum CST nesting depth. All consumers (lowering, HIR, codegen,
+    /// a11y, formatter) recurse on tree depth; cap it here so untrusted
+    /// markup cannot stack-overflow the front-end (audit F1). Returns
+    /// false when the cap is hit — callers append an error node instead
+    /// of descending.
+    const max_depth = 512;
+
+    fn push(self: *Parser, kind: Kind, tag: []const u8, attrs: []const scan.Attr, raw: []const u8, start: usize) !bool {
+        if (self.stack.items.len >= max_depth) {
+            if (!self.depth_reported) {
+                self.depth_reported = true;
+                try self.err(.{ .off = start, .end = start + raw.len }, .nesting_too_deep, "markup nested deeper than {d} levels", .{max_depth});
+            }
+            return false;
+        }
         try self.stack.append(.{
             .kind = kind,
             .tag = tag,
@@ -159,6 +174,7 @@ const Parser = struct {
             .start = start,
             .children = std.array_list.Managed(Node).init(self.a),
         });
+        return true;
     }
 
     fn run(self: *Parser) !Node {
@@ -174,7 +190,9 @@ const Parser = struct {
                             .attrs = ot.attrs,
                         });
                     } else {
-                        try self.push(kind, ot.tag, ot.attrs, self.rawOf(t), ot.off);
+                        if (!try self.push(kind, ot.tag, ot.attrs, self.rawOf(t), ot.off)) {
+                            try self.appendToTop(.{ .kind = .error_token, .span = .{ .off = ot.off, .end = ot.end }, .raw = self.rawOf(t) });
+                        }
                     }
                 },
                 .close_tag => |ct| {
@@ -194,12 +212,16 @@ const Parser = struct {
                         const node = try self.unwindTo(m, ct.end);
                         try self.appendToTop(node);
                     } else {
-                        try self.err(.{ .off = ct.off, .end = ct.end }, .stray_close_tag, "</{s}> with no open tag", .{ct.tag});
+                        // After the depth cap, excess closers are expected
+                        // noise — the ZSX0028 error already explains them.
+                        if (!self.depth_reported) try self.err(.{ .off = ct.off, .end = ct.end }, .stray_close_tag, "</{s}> with no open tag", .{ct.tag});
                         try self.appendToTop(.{ .kind = .error_token, .span = .{ .off = ct.off, .end = ct.end }, .raw = self.rawOf(t) });
                     }
                 },
                 .ctrl_open => |co| {
-                    try self.push(ctrlFrameKind(co.kind), "", &.{}, self.rawOf(t), co.off);
+                    if (!try self.push(ctrlFrameKind(co.kind), "", &.{}, self.rawOf(t), co.off)) {
+                        try self.appendToTop(.{ .kind = .error_token, .span = .{ .off = co.off, .end = co.off + self.rawOf(t).len }, .raw = self.rawOf(t) });
+                    }
                 },
                 .ctrl_mid => |cm| {
                     var top_ctrl: ?usize = null;

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Security
+- **Independent audit remediation (F0–F11).** Depth cap (ZSX0028,
+  stack-overflow DoS), `font_family` HTML/CSS injection sanitization,
+  identifier validation for tags/slots/attrs/bindings, web-server
+  traversal+symlink containment, inspector JSON escaping, LSP message
+  caps, VLQ overflow fix, generator argv bounds, CI token scoping,
+  wasm host-contract clamps, remap frame containment. Full report:
+  `docs/security-audit-2026-12-11.md`; trust boundary in `SECURITY.md`.
+
 ### Added
 - **XL batch 11.** `theme.zon` loading (`style.parseThemeZon` partial
   overrides over a base theme, gate-tested).

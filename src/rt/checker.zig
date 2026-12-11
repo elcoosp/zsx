@@ -197,6 +197,20 @@ pub fn checkMarkup(a: std.mem.Allocator, markup: []const u8, base: usize, idx: d
                     }
                 }
                 if (opts.check_classes) try checkClasses(a, idx, src_name, ot, list);
+                // Audit F3: component tag paths and Slot names are spliced
+                // into generated Zig as identifiers/fields — validate here
+                // so `zsx check`/LSP report a spanned diagnostic.
+                if (!validTagPath(ot.tag)) {
+                    try list.err(idx, src_name, ot.off, ot.tag.len + 1, .junk_syntax, "malformed tag name '{s}'", .{ot.tag});
+                }
+                if (std.mem.eql(u8, ot.tag, "Slot")) {
+                    for (ot.attrs) |attr| {
+                        if (!std.mem.eql(u8, attr.name, "name")) continue;
+                        if (attr.value == .string and !isIdentStr(attr.value.string)) {
+                            try list.err(idx, src_name, attr.off, attr.name.len + 1 + attr.value.string.len + 2, .invalid_prop_value, "invalid slot name '{s}': must be an identifier", .{attr.value.string});
+                        }
+                    }
+                }
                 if (opts.check_props) try checkProps(a, idx, src_name, ot, list);
                 if (opts.check_lints) {
                     markContent(ctrls.items);
@@ -367,6 +381,24 @@ fn checkProps(a: std.mem.Allocator, idx: diag.LineIndex, src_name: []const u8, o
             else => {},
         }
     }
+}
+
+fn isIdentStr(s: []const u8) bool {
+    if (s.len == 0) return false;
+    if (!(std.ascii.isAlphabetic(s[0]) or s[0] == '_')) return false;
+    for (s[1..]) |ch| {
+        if (!(std.ascii.isAlphanumeric(ch) or ch == '_')) return false;
+    }
+    return true;
+}
+
+fn validTagPath(tag: []const u8) bool {
+    if (tag.len == 0) return true; // fragment
+    var it = std.mem.splitScalar(u8, tag, '.');
+    while (it.next()) |seg| {
+        if (!isIdentStr(seg)) return false;
+    }
+    return true;
 }
 
 /// Class warnings, one per unknown token in a `class="..."` attribute.

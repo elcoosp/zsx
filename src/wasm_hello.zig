@@ -17,7 +17,10 @@ var signal = signals.Signal([]const u8).init(std.heap.page_allocator, "Hello fro
 var scene_buf: [8192]u8 = undefined;
 
 export fn zsx_set_text(ptr: [*]const u8, len: usize) void {
-    signal.set(ptr[0..len]);
+    // Audit F10: clamp host-supplied length so a buggy/hostile host cannot
+    // make the module read unbounded memory on the next render.
+    const n = @min(len, 65536);
+    signal.set(ptr[0..n]);
 }
 
 export fn zsx_render_into(out_ptr: [*]u8, out_cap: usize) usize {

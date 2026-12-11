@@ -544,3 +544,21 @@ test "checker: unknown class suggests the nearest known class (WP 5.10)" {
     try std.testing.expect(std.mem.indexOf(u8, helps.items[1], "did you mean `hover:bg-blue-500`") != null);
     try std.testing.expect(std.mem.indexOf(u8, helps.items[1], "exists with a variant") != null);
 }
+
+test "checker audit F3: malformed component tag and slot name are errors" {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Dotted tag with a dashed (non-identifier) segment.
+    try expectOneError(a, "<foo.bar-baz>hi</foo.bar-baz>", .junk_syntax, 1);
+    // Slot name with code-injection characters in the quoted value.
+    const list = try check(a, "<Card><Slot name=\"x = 1; evil()\">hi</Slot></Card>");
+    var found = false;
+    for (list.items.items) |d| {
+        if (d.code == .invalid_prop_value and d.severity == .err) found = true;
+    }
+    try std.testing.expect(found);
+    // Valid forms stay clean: dotted component path + identifier slot.
+    const ok = try check(a, "<ui.Card><Slot name=\"header\">hi</Slot></ui.Card>");
+    try std.testing.expectEqual(@as(usize, 0), ok.errorCount());
+}

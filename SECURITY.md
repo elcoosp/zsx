@@ -15,6 +15,18 @@ Include: affected version/commit, reproduction steps, and impact.
 - Fix or mitigation plan: within 14 days for high severity.
 - Coordinated disclosure once a fix is available; credit for reporters.
 
+## Trust boundary (read first)
+
+A `.zsx` file **is code**, equivalent to a `.zig` file from the same
+source. Expressions inside `zsx!{…}` (attribute values, event handlers,
+control conditions, loop items) are spliced into generated Zig and run
+in the consuming application. Consuming `.zsx` files from an untrusted
+source is therefore equivalent to consuming `.zig` from that source —
+pin and review them like dependencies. The tooling (checker, formatter,
+LSP, wasm editor) is hardened against malicious *markup structure*
+(crashes, traversal, injection into generated code from data contexts),
+but it does not sandbox markup *expressions*, by design.
+
 ## Scope notes for auditors
 
 Relevant surfaces: parsing untrusted `.zsx` files (lexer/parser/formatter,

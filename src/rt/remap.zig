@@ -134,7 +134,16 @@ fn appendGutter(out: *std.array_list.Managed(u8), width: usize, number: ?usize) 
 /// right-aligned numbers, and one caret. Returns null when the source cannot
 /// be read (e.g. the snippet lives in a deleted temp dir).
 fn renderFrame(a: std.mem.Allocator, io: std.Io, loc: Location, context: usize) !?[]const u8 {
-    const src = std.Io.Dir.cwd().readFileAlloc(io, loc.source, a, .limited(max_file_bytes)) catch return null;
+    // Audit F11: the source path comes from a comment in a generated file
+    // (attacker-influencable). Only render frames for sources inside the
+    // current tree — never leak arbitrary local files into logs/terminal.
+    const cwd = std.Io.Dir.cwd();
+    var cwd_buf: [4096]u8 = undefined;
+    const cwd_len = cwd.realPath(io, &cwd_buf) catch return null;
+    const canonical_cwd = cwd_buf[0..cwd_len];
+    const canonical_src = cwd.realPathFileAlloc(io, loc.source, a) catch return null;
+    if (!std.mem.startsWith(u8, canonical_src, canonical_cwd)) return null;
+    const src = cwd.readFileAlloc(io, canonical_src, a, .limited(max_file_bytes)) catch return null;
     var lines = std.array_list.Managed([]const u8).init(a);
     var it = std.mem.splitScalar(u8, src, '\n');
     while (it.next()) |line| {
