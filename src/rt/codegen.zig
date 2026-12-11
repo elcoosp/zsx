@@ -55,10 +55,26 @@ pub fn stableNodeId(src_key: []const u8, block_index: usize, path_index: usize) 
     var idx_buf: [64]u8 = undefined;
     const idx_key = std.fmt.bufPrint(&idx_buf, "{d}:{d}", .{ block_index, path_index }) catch unreachable;
     var h = std.hash.Wyhash.init(0);
-    h.update(src_key);
+    // Normalize path separators so ids are platform-independent (Windows
+    // discovery yields `src\\views\\x.zsx`; goldens were generated with
+    // `/`). No-op on Unix.
+    var rest = src_key;
+    while (std.mem.indexOfScalar(u8, rest, '\\')) |at| {
+        h.update(rest[0..at]);
+        h.update("/");
+        rest = rest[at + 1 ..];
+    }
+    h.update(rest);
     h.update(":");
     h.update(idx_key);
     return h.final();
+}
+
+test "stableNodeId: backslash and slash paths hash identically" {
+    const a = stableNodeId("src/views/demo.zsx", 0, 7);
+    const b = stableNodeId("src\\views\\demo.zsx", 0, 7);
+    try std.testing.expectEqual(a, b);
+    try std.testing.expect(a != stableNodeId("src/views/other.zsx", 0, 7));
 }
 
 const EmitResult = struct {
