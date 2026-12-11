@@ -23,3 +23,5 @@ src/views/*_gen.zig
 # Handoff artifacts (kept out of history on purpose)
 ship.toml
 .github/pr-body.md
+
+imgui.ini
