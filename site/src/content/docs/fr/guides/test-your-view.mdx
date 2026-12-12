@@ -1,0 +1,31 @@
+---
+title: Tester votre vue
+description: Pilotez des scènes headless avec des requêtes façon Testing-Library, simulez des entrées et assertez l'arbre d'accessibilité et les pixels.
+type: how-to
+sidebar:
+  order: 3
+---
+
+import { Code, LinkCard } from '@astrojs/starlight/components';
+
+Le harnais `zsx.testing` rend les vues contre le backend de référence headless — sans fenêtre, GPU ni affichage :
+
+<Code lang="zig" title="Tests" code={`const h = try Harness.init(a, &scene);
+try h.getByRole(.button, "Save");
+try h.click("Save");
+try h.expectText("saved");
+try h.expectA11ySnapshot();`} />
+
+## Ce que vous pouvez asserter
+
+- **Requêtes** — `getByRole`, `getByText`, `queryByRole` sur l'arbre d'accessibilité (rôles, noms, états coché/valeur).
+- **Actions** — `click`, `typeText`, `press` (Entrée/Espace/Tab/flèches/Retour/Esc) avec le focus suivi dans les snapshots.
+- **Snapshots** — arbres d'accessibilité et pixels avec tolérance.
+- **Déterminisme** — horloge factice, rejeu d'enregistrements d'entrées et preuves zéro-allocation `expectNoAllocs`.
+
+Les régressions visuelles passent par `zig build visual`, qui diffère des PNG de baseline déterministes et écrit un rapport HTML en cas d'échec.
+
+## Prochaines étapes
+
+<LinkCard title="Choisir un backend" href="/zsx/fr/guides/choose-a-backend/" description="Où se situe le test headless parmi les backends livrés." />
+<LinkCard title="Construire pour le web" href="/zsx/fr/guides/build-for-the-web/" description="Livrez la même vue en HTML ou WebAssembly." />

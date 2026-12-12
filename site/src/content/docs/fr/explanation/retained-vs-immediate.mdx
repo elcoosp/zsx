@@ -1,0 +1,24 @@
+---
+title: Retained vs Immediate
+description: Les backends immediate ré-exécutent toute la vue à chaque frame ; les vues retained lient des signaux à des IDs d'éléments stables et ne patchent que ce qui a changé.
+type: explanation
+sidebar:
+  order: 2
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+ZSX a deux modèles d'exécution sur la même source de vue (signaux RFC-0004).
+
+**Le mode immediate** est le défaut : les backends comme dvui ré-exécutent la fonction de vue à chaque frame. L'état vit dans votre struct `ctx` ; les lectures sont des accès à champs ordinaires. Simple, sans état, et adapté aux toolkits fenêtrés immediate-mode.
+
+**Le mode retained** (`--strategy retained`) enregistre des bindings : le code généré appelle `bindTextById` pour les trous de texte dynamiques, adressés par ID d'élément stable plutôt que par index de scène, donc les bindings survivent aux composants et aux slots. Quand un signal notifie, seul le texte de ce nœud est réécrit — aucun re-rendu d'arbre, aucun diff VDOM. Les contrôles d'égalité rendent les écritures sans effet gratuites, et le batching fusionne les rafales en une notification.
+
+La même machinerie retained alimente l'hydratation SSR : le HTML serveur porte des ancres `data-id`, et le client vérifie l'ensemble d'IDs ordonné avant de patcher les nœuds liés en place.
+
+Le hot reload suit le fallback choisi par l'ADR-0014 : rebuild incrémental + redémarrage avec état persisté au niveau applicatif, après que le design de vtable en bibliothèque partagée a été prototypé puis rejeté pour fragilité.
+
+## Prochaines étapes
+
+<LinkCard title="Construire pour le web" href="/zsx/fr/guides/build-for-the-web/" description="L'hydratation et le wasm en pratique." />
+<LinkCard title="Comment fonctionne la génération" href="/zsx/fr/explanation/how-codegen-works/" description="D'où viennent les bindings." />

@@ -63,6 +63,7 @@ lives in `.zig-cache` and is imported by module name.
 | `tools/` | build-time helper executables (`check-meta`, `golden`, `bench`, `fuzz`) |
 | `docs/adr/` | architecture decision records |
 | `docs/man/zsx.1` | CLI man page (kept in sync with `spec/cli/help.txt`) |
+| `site/` | Astro Starlight documentation site (EN+FR, docs-toolkit; `pnpm build` in that dir, deployed by `.github/workflows/pages.yml`) |
 | `docs/rfc/` | user-facing change proposals |
 | `examples/consumer/` | fetchable-path consumer example |
 | `examples/checker/` | checker-as-library consumer example |

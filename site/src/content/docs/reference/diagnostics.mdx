@@ -1,0 +1,43 @@
+---
+title: Diagnostics Reference
+description: Every ZSX0xxx diagnostic code with its stable name, generated from the source enum in src/rt/diag.zig.
+type: reference
+sidebar:
+  order: 3
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+Run `zsx explain ZSX0009` (or the code name) anywhere for the long-form page. Codes and names below are generated from `src/rt/diag.zig` so this table cannot drift from the binary.
+
+| Code | Enum | Name |
+|---|---|---|
+| ZSX0001 | `stray_close_tag` | `stray-close-tag` |
+| ZSX0002 | `tag_mismatch` | `tag-mismatch` |
+| ZSX0003 | `unclosed_tag` | `unclosed-tag` |
+| ZSX0004 | `stray_ctrl_close` | `stray-ctrl-close` |
+| ZSX0005 | `ctrl_mismatch` | `ctrl-mismatch` |
+| ZSX0006 | `unclosed_ctrl` | `unclosed-ctrl` |
+| ZSX0007 | `misplaced_else` | `misplaced-else` |
+| ZSX0008 | `misplaced_case` | `misplaced-case` |
+| ZSX0009 | `unknown_class` | `unknown-class` |
+| ZSX0010 | `legacy_alias` | `legacy-alias` |
+| ZSX0011 | `unterminated_block` | `unterminated-block` |
+| ZSX0012 | `junk_syntax` | `junk-syntax` |
+| ZSX0013 | `unknown_prop` | `unknown-prop` |
+| ZSX0014 | `multiple_roots` | `multiple-roots` |
+| ZSX0015 | `stray_top_level` | `stray-top-level` |
+| ZSX0016 | `missing_root` | `missing-root` |
+| ZSX0020 | `unused_binding` | `unused-binding` |
+| ZSX0021 | `empty_for_body` | `empty-for-body` |
+| ZSX0022 | `text_in_layout_container` | `text-in-layout-container` |
+| ZSX0023 | `zig_syntax` | `zig-syntax` |
+| ZSX0024 | `invalid_prop_value` | `invalid-prop-value` |
+| ZSX0025 | `a11y_missing_name` | `a11y-missing-name` |
+| ZSX0026 | `a11y_focus_trap` | `a11y-focus-trap` |
+| ZSX0027 | `a11y_low_contrast` | `a11y-low-contrast` |
+| ZSX0028 | `nesting_too_deep` | `nesting-too-deep` |
+
+## Next steps
+
+<LinkCard title="CLI reference" href="/zsx/reference/cli/" description="How check, fmt, gen, and build surface these codes." />

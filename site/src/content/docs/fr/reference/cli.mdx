@@ -1,0 +1,35 @@
+---
+title: Référence de la CLI
+description: Chaque sous-commande zsx — fmt, check, gen, init, build, watch, dev, web, inspect, lsp, doctor, explain, doc et migrate — avec flags et codes de sortie.
+type: reference
+sidebar:
+  order: 1
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+The `zsx` CLI is a single native binary. Run `zsx --help` for the reviewed snapshot (also kept in `spec/cli/help.txt`).
+
+| Command | Purpose |
+|---|---|
+| `zsx fmt [--check] [--write] [files…]` | Format markup with the native CST formatter. `--check` exits non-zero on drift. |
+| `zsx check [--format json] [--explain-cost] [files…]` | Structural diagnostics (ZSX0xxx), unknown classes/props, a11y lints. Exit 0 clean, 1 diagnostics, 2 unreadable file. |
+| `zsx gen` | Run the generator (`zsx-gen`) over views: lossless segmentation → CST → AST → Zig + `.zsxmap`. |
+| `zsx init [dir] [--template app\|lib\|web\|backend]` | Scaffold a project (or a backend-authoring kit with `--template backend`). |
+| `zsx build [args…]` | Run `zig build`, remapping generated-file diagnostics back to `.zsx` lines. |
+| `zsx watch [--once] [--interval ms]` | Poll `.zsx` files (stat-first) and re-run check on change. |
+| `zsx dev` | Rebuild-and-restart loop (ADR-0014 fallback): remapped build diagnostics on file change. |
+| `zsx web serve [--port N] [dir]` / `zsx web build` | Static dev server (traversal-guarded) and production build with `--report` size budgets. |
+| `zsx inspect [--socket port] <file>` | Dump HIR + a11y tree; `--socket` serves line-delimited `tree\|a11y\|profile` JSON commands on loopback. |
+| `zsx lsp` | Language server over stdio: diagnostics, formatting, completion, hover, rename, semantic tokens. |
+| `zsx doctor [--contributor]` | Probe Zig/ZLS/SDL3/editor setup; `--contributor` adds repo checks. |
+| `zsx explain <ZSXnnnn\|name>` | Print the docs page for a diagnostic code. |
+| `zsx doc [Component]` | Render component reference (props, enums, slots, events) from the registry. |
+| `zsx migrate [--write\|--check]` | Codemod legacy `on_click=` and closers to current syntax. |
+
+Exit-code contract (check): `0` clean or warnings only, `1` at least one error, `2` input unreadable. Presentation (text/JSON) never changes exit codes.
+
+## Next steps
+
+<LinkCard title="Composants" href="/zsx/fr/reference/components/" description="Les 39 composants avec props, slots et enums fermés." />
+<LinkCard title="Diagnostics" href="/zsx/fr/reference/diagnostics/" description="Chaque code ZSX0xxx, généré depuis l'enum source." />

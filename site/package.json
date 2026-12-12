@@ -1,0 +1,30 @@
+{
+  "name": "zsx-site",
+  "version": "0.4.0",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && node scripts/fix-base-links.mjs",
+    "preview": "astro preview",
+    "typecheck": "astro check --minimumFails error",
+    "lint": "docs-toolkit-lint",
+    "qa:components": "docs-toolkit-qa-components",
+    "qa": "docs-toolkit-qa-screenshots",
+    "lint:code": "./node_modules/@elcoosp/docs-toolkit/node_modules/.bin/oxlint -c ./node_modules/@elcoosp/docs-toolkit/.oxlintrc.json",
+    "fmt": "mdsf format --config ./node_modules/@elcoosp/docs-toolkit/mdsf.json src/content/docs && ./node_modules/@elcoosp/docs-toolkit/node_modules/.bin/oxfmt -c ./node_modules/@elcoosp/docs-toolkit/.oxfmtrc.json '**/*.{ts,tsx,js,jsx,mjs,cjs,json,css}'",
+    "fmt:check": "mdsf verify --config ./node_modules/@elcoosp/docs-toolkit/mdsf.json src/content/docs && ./node_modules/@elcoosp/docs-toolkit/node_modules/.bin/oxfmt -c ./node_modules/@elcoosp/docs-toolkit/.oxfmtrc.json --check '**/*.{ts,tsx,js,jsx,mjs,cjs,json,css}'"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.1",
+    "@elcoosp/docs-toolkit": "^1.8.0",
+    "@fontsource-variable/space-grotesk": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "astro": "^7.4.13"
+  },
+  "devDependencies": {
+    "@astrojs/check": "^0.9.12",
+    "@fontsource/space-grotesk": "^5.3.0",
+    "playwright": "^1.65.1",
+    "typescript": "^6.0.3"
+  },
+  "packageManager": "pnpm@12.18.0"
+}

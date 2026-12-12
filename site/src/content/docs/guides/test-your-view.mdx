@@ -1,0 +1,31 @@
+---
+title: Test Your View
+description: Drive headless scenes with Testing-Library-style queries, simulate input, and assert accessibility trees and pixels.
+type: how-to
+sidebar:
+  order: 3
+---
+
+import { Code, LinkCard } from '@astrojs/starlight/components';
+
+The `zsx.testing` harness renders views against the headless reference backend — no window, GPU, or display needed:
+
+<Code lang="zig" title="Tests" code={`const h = try Harness.init(a, &scene);
+try h.getByRole(.button, "Save");
+try h.click("Save");
+try h.expectText("saved");
+try h.expectA11ySnapshot();`} />
+
+## What you can assert
+
+- **Queries** — `getByRole`, `getByText`, `queryByRole` over the accessibility tree (roles, names, checked/value states).
+- **Actions** — `click`, `typeText`, `press` (Enter/Space/Tab/arrows/Backspace/Escape) with focus tracked in snapshots.
+- **Snapshots** — a11y trees and pixels with tolerance.
+- **Determinism** — fake clock, record/replay of input sequences, and `expectNoAllocs` zero-allocation proofs.
+
+Visual regressions run through `zig build visual`, which diffs deterministic PNG baselines and writes an HTML report on failure.
+
+## Next steps
+
+<LinkCard title="Choose a backend" href="/zsx/guides/choose-a-backend/" description="Where headless testing fits among the shipped backends." />
+<LinkCard title="Build for the web" href="/zsx/guides/build-for-the-web/" description="Ship the same view as HTML or WebAssembly." />

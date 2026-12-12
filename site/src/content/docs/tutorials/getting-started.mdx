@@ -1,0 +1,73 @@
+---
+title: Getting Started with ZSX
+description: Scaffold a ZSX project, write your first markup view, generate plain Zig, and run it — the golden path from zero to a working view.
+type: tutorial
+sidebar:
+  order: 1
+---
+
+import { Aside, Code, LinkCard, Steps, TabItem, Tabs } from '@astrojs/starlight/components';
+
+In this tutorial you create a new ZSX project, write a view as markup, and run it. You finish with a working build and a mental model of the generate-then-compile workflow.
+
+## Prerequisites
+
+- **Zig 0.17.x** — the only toolchain requirement. ZSX supports `current` and `current-1` per its version policy.
+- Nothing else: the stub backends used here need no window, GPU, or network.
+
+## 1. Scaffold a project
+
+<Steps>
+
+1. Create the project skeleton with the built-in templates:
+
+   <Code lang="bash" title="Terminal" code={"zsx init my-app --template app"} />
+
+   The `app`, `lib`, and `web` templates write a five-file project whose `build.zig.zon` depends on your ZSX checkout by relative path.
+
+2. Enter the project and run it:
+
+   <Code lang="bash" title="Terminal" code={"cd my-app && zig build run"} />
+
+   You see the stub adapter render the template label. The build is real: `zig build` runs `zsx-gen` over `src/views/*.zsx`, writes plain Zig into `.zig-cache`, and compiles that.
+
+</Steps>
+
+## 2. Write a view
+
+A `.zsx` file is ordinary Zig with one statement-shaped macro block. Markup lives inside `zsx!{ … }`; everything outside is copied to the generated file byte-for-byte, and generated lines align 1:1 with source lines:
+
+<Code lang="zig" title="src/views/home.zsx" code={`pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    _ = ctx;
+    zsx!{
+        <column class="gap-2 p-4">
+            <label class="text-lg font-bold">Hello from ZSX</label>
+            <Button variant="primary" on:click={ctx.save()}>Save</Button>
+        </column>
+    }
+}`} />
+
+<Steps>
+
+1. Run the generator to inspect the output:
+
+   <Code lang="bash" title="Terminal" code={"zig build zsx -Dcmd=gen"} />
+
+2. Open the generated file under `.zig-cache` (the header comment names it). The markup became ordinary builder calls — `ui.column(...)`, `ui.text(...)`, component calls with typed props. There is nothing ZSX-specific left at runtime.
+
+</Steps>
+
+## 3. Check and format like a compiler would
+
+<Code lang="bash" title="Terminal" code={"zsx check src/views/home.zsx && zsx fmt --check src/views/home.zsx"} />
+
+`zsx check` reports structural errors, unknown classes (with did-you-mean help), unknown props, and accessibility lints as `ZSX0xxx` diagnostics with code frames. `zsx fmt` is the native formatter; CI runs both on every push.
+
+<Aside type="caution">
+A `.zsx` file is code — equivalent to a `.zig` file from the same source. Expressions inside `zsx!{}` are spliced into generated Zig. Pin and review `.zsx` dependencies like Zig dependencies.
+</Aside>
+
+## Next steps
+
+<LinkCard title="Write your first view" href="/zsx/guides/write-your-first-view/" description="Control flow, loops, events, and expressions in markup." />
+<LinkCard title="Style your view" href="/zsx/guides/style-your-view/" description="Utilities, variants, themes, and dynamic classes." />

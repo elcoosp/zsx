@@ -1,0 +1,72 @@
+---
+title: "ZSX — Un langage de balisage façon JSX pour Zig"
+description: "ZSX transforme les fichiers .zsx en Zig ordinaire au moment de la compilation : les vues s'écrivent en balisage, générées une fois, rendues par n'importe quel backend — sans aucun parseur à l'exécution dans les binaires de production."
+template: splash
+hero:
+  title: "Documentation ZSX"
+  tagline: Un langage de balisage compilé, façon JSX, pour Zig — écrivez vos vues en balisage, livrez du Zig ordinaire.
+  image:
+    file: ../../../assets/logo.svg
+    alt: "Logo ZSX"
+  actions:
+    - text: Démarrer en un passage
+      link: /zsx/fr/tutorials/getting-started/
+      icon: right-arrow
+    - text: Référence de la CLI
+      link: /zsx/fr/reference/cli/
+      icon: external
+      variant: minimal
+---
+
+import { Badge, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { DiataxisGrid, StatStrip } from '@elcoosp/docs-toolkit/components';
+
+ZSX transforme les fichiers `.zsx` (Zig à l'extérieur, `zsx!{ <balisage> }` à l'intérieur) en Zig ordinaire au moment de la compilation. Il n'y a aucun parseur à l'exécution dans les binaires de production : le fichier généré vit dans `.zig-cache` et s'importe par nom de module. Une seule source de vue pilote tous les backends — dvui, nanoui, raylib, cimgui, TUI, HTML, headless et WebAssembly — via un contrat de backend unique et vérifié.
+
+<StatStrip items={[
+  { "value": "39", "label": "composants" },
+  { "value": "320", "label": "cas de conformité x 5 backends" },
+  { "value": "9 KB", "label": "module wasm (gzip)" },
+  { "value": "0", "label": "parseurs livrés à l'exécution" }
+]} />
+
+## Choisissez votre parcours
+
+<DiataxisGrid stagger items={[
+  {
+    "quadrant": "tutorials",
+    "title": "Construisez votre première vue",
+    "description": "Suivez le chemin doré : scaffoldé un projet, écrivez du balisage, générez du Zig et lancez-le.",
+    "href": "/zsx/fr/tutorials/getting-started/"
+  },
+  {
+    "quadrant": "how-to",
+    "title": "Résolvez un problème précis",
+    "description": "Stylez une vue, testez-la, choisissez un backend ou livrez-la au web avec WebAssembly.",
+    "href": "/zsx/fr/guides/write-your-first-view/"
+  },
+  {
+    "quadrant": "reference",
+    "title": "Cherchez une information",
+    "description": "Consultez la référence pour chaque commande CLI, prop de composant, code de diagnostic et capacité de backend.",
+    "href": "/zsx/fr/reference/cli/"
+  },
+  {
+    "quadrant": "explanation",
+    "title": "Comprenez la conception",
+    "description": "Lisez comment fonctionnent la génération de code, le mode retained et le langage de style.",
+    "href": "/zsx/fr/explanation/how-codegen-works/"
+  }
+]} />
+
+## Fonctionnalités principales
+
+- **Balisage à la compilation** — les fichiers `.zsx` deviennent du Zig ordinaire une fois, au build ; les binaires de production ne contiennent aucun parseur ZSX.
+- **Un contrat, plusieurs backends** — dvui, nanoui, raylib, cimgui, TUI, HTML, backend de référence headless et wasm32.
+- **Styles utilitaires** — un langage de classes façon Tailwind avec variantes, tokens de thème, classes dynamiques et CSS atomique (RFC-0003).
+- **Mode retained** — vues liées à des signaux avec mises à jour par ID stable et vérification d'hydratation SSR (RFC-0004).
+- **Outillage complet** — `zsx fmt`, `zsx check`, serveur LSP, inspecteur socket, régression visuelle et harnais de test façon Testing-Library.
+
+## Prochaines étapes
+
+<LinkCard title="Tutoriel : démarrage" href="/zsx/fr/tutorials/getting-started/" description="Scaffoldez un projet et rendez votre première vue ZSX de bout en bout." />

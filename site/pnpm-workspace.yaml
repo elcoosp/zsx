@@ -1,0 +1,3 @@
+patchedDependencies:
+  '@elcoosp/astro-takumi': patches/@elcoosp__astro-takumi.patch
+  starlight-seo: patches/starlight-seo.patch

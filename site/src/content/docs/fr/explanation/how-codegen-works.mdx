@@ -1,0 +1,27 @@
+---
+title: Comment fonctionne la génération de code
+description: Des fichiers .zsx au Zig ordinaire — segmentation lossless, parseur CST, lowering AST, HIR et émetteur avec IDs stables et alignement de lignes.
+type: explanation
+sidebar:
+  order: 1
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+ZSX est un compilateur au moment du build, avec un seul parseur. Le pipeline, de bout en bout :
+
+1. **La segmentation lossless** découpe un fichier `.zsx` en segments typés et octets-exacts (code Zig, chaînes, commentaires, blocs `zsx!{}`). La ré-émission est identique octet pour octet — les outils d'édition réécrivent les spans de balisage pendant que tous les autres octets survivent.
+2. **Le parseur CST** (`src/rt/cst.zig`, le seul parseur) tokenise le balisage en un arbre avec spans et reprise sur erreur : fermetures incohérentes, balises non fermées et marqueurs de contrôle égarés deviennent des diagnostics, jamais des crashs. L'imbrication est plafonnée à 512 (ZSX0028) pour qu'un fichier hostile ne puisse pas épuiser la pile.
+3. **Le lowering** aplatit le CST vers l'AST que consomme la génération de code ; le **HIR** ajoute des nœuds typés, des IDs stables par contenu et la classification statique/dynamique.
+4. **L'émetteur** écrit des appels de builders ordinaires. Les IDs de widgets sont `hash64(src_key, block, structural_path)` — stables à travers les réordonnancements de liste de build et les plateformes (séparateurs de chemin normalisés) — et les lignes générées s'alignent 1:1 avec les lignes source `.zsx` (I1), avec une source map VLQ `.zsxmap` pour un remappage de diagnostics précis à la colonne.
+
+Tout ce qui est hors de `zsx!{}` est copié tel quel ; à l'intérieur, les expressions s'insèrent en code Zig. C'est la frontière de confiance : un fichier `.zsx` est du code, comme un fichier `.zig`.
+
+## Pourquoi aucun parseur à l'exécution ?
+
+Les binaires de production ne contiennent aucun runtime ZSX : le fichier généré est du Zig ordinaire, compilé par votre `zig build` normal. Le coût est payé une fois, à la génération (quelques ms par vue), et le checker/formateur/LSP partagent le même front-end que le générateur, donc outillage et builds ne peuvent pas diverger.
+
+## Prochaines étapes
+
+<LinkCard title="Retained vs immediate" href="/zsx/fr/explanation/retained-vs-immediate/" description="Deux modèles d'exécution, une seule source de vue." />
+<LinkCard title="Le langage de style" href="/zsx/fr/explanation/style-language/" description="Pourquoi la résolution est un repli, pas une cascade." />

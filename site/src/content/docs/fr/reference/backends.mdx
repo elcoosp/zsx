@@ -1,0 +1,30 @@
+---
+title: Référence des backends
+description: Matrice de capacités et de maturité pour les backends dvui, nanoui, raylib, cimgui, TUI, HTML, headless et WebAssembly.
+type: reference
+sidebar:
+  order: 4
+---
+
+import { Aside, LinkCard } from '@astrojs/starlight/components';
+
+Tous les backends implémentent le contrat v1 (RFC-0002) : les douze primitives de base, l'audit `verifyBackend` à la compilation et les capacités déclarées. Le corpus de conformité (320 cas) tourne contre headless, TUI, HTML, dvui-stub et nanoui-stub en CI.
+
+| Backend | Maturité | Fenêtrage | Notes |
+|---|---|---|---|
+| dvui | Tier 1 — builds réels vérifiés (macOS/Linux) | Fenêtre SDL3 | `zig build build-app-dvui -Dreal=true` ; profil ReleaseSmall −24 % mesuré |
+| headless | Backend de référence | — | Scène → layout → draw list/a11y/PNG ; déterministe |
+| tui | Livré | Terminal | Rendu cellulaire ANSI, quantification truecolor/256/16 |
+| html | Livré | — | Mode inline par défaut ; CSS atomique en option ; SSR + ancres d'hydratation |
+| nanoui | Tier 2 — build macOS réel vérifié | Fenêtre native | Adaptateur sans état |
+| raylib | Mapping de draw-list vérifié | Fenêtre GLFW | Exécution screenshot committée comme preuve (`spec/screenshots/`) |
+| cimgui | Frames live vérifiées | Fenêtre SDL3 + OpenGL3 | Frames en processus + présentation fenêtrée (ADR-0013) |
+| wasm | Tranches livrées | Hôte navigateur/embarqué | Module retained + module éditeur checker/formateur |
+
+<Aside type="caution">
+Les backends déclarent leurs capacités (`caps`) ; un balisage qui exige une capacité non déclarée fait échouer la génération sauf si l'élément porte un `fallback="<tag>"`. Lancez `zig build support-matrix` pour régénérer cette matrice depuis les sources.
+</Aside>
+
+## Prochaines étapes
+
+<LinkCard title="Choisir un backend" href="/zsx/fr/guides/choose-a-backend/" description="Choisissez selon la plateforme et les besoins de rendu." />

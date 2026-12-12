@@ -1,0 +1,63 @@
+---
+title: Démarrer avec ZSX
+description: Scaffoldez un projet ZSX, écrivez votre première vue en balisage, générez du Zig ordinaire et lancez-le — le chemin doré, de zéro à une vue fonctionnelle.
+type: tutorial
+sidebar:
+  order: 1
+---
+
+import { Aside, Code, LinkCard, Steps } from '@astrojs/starlight/components';
+
+Dans ce tutoriel, vous créez un nouveau projet ZSX, écrivez une vue en balisage et la lancez. Vous terminez avec un build fonctionnel et un modèle mental du workflow génération-puis-compilation.
+
+## Prérequis
+
+- **Zig 0.17.x** — la seule exigence de toolchain. ZSX prend en charge `current` et `current-1` selon sa politique de versions.
+- Rien d'autre : les backends stub utilisés ici n'ont besoin ni de fenêtre, ni de GPU, ni de réseau.
+
+## 1. Scaffoldez un projet
+
+<Steps>
+
+1. Créez le squelette du projet avec les templates intégrés :
+
+   <Code lang="bash" title="Terminal" code={"zsx init my-app --template app"} />
+
+   Les templates `app`, `lib` et `web` écrivent un projet de cinq fichiers dont le `build.zig.zon` dépend de votre checkout ZSX par chemin relatif.
+
+2. Entrez dans le projet et lancez-le :
+
+   <Code lang="bash" title="Terminal" code={"cd my-app && zig build run"} />
+
+   Vous voyez l'adaptateur stub rendre le label du template. Le build est réel : `zig build` lance `zsx-gen` sur `src/views/*.zsx`, écrit du Zig ordinaire dans `.zig-cache` et compile ce fichier.
+
+</Steps>
+
+## 2. Écrivez une vue
+
+Un fichier `.zsx` est du Zig ordinaire avec un bloc macro en forme d'instruction. Le balisage vit dans `zsx!{ … }` ; tout ce qui est à l'extérieur est copié octet pour octet dans le fichier généré, et les lignes générées s'alignent 1:1 avec les lignes source :
+
+<Code lang="zig" title="src/views/home.zsx" code={`pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    _ = ctx;
+    zsx!{
+        <column class="gap-2 p-4">
+            <label class="text-lg font-bold">Bonjour depuis ZSX</label>
+            <Button variant="primary" on:click={ctx.save()}>Save</Button>
+        </column>
+    }
+}`} />
+
+## 3. Vérifiez et formatez
+
+<Code lang="bash" title="Terminal" code={"zsx check src/views/home.zsx && zsx fmt --check src/views/home.zsx"} />
+
+`zsx check` signale les erreurs de structure, les classes inconnues (avec suggestions), les props inconnues et les lints d'accessibilité sous forme de diagnostics `ZSX0xxx` avec cadres de code. `zsx fmt` est le formateur natif ; la CI lance les deux à chaque push.
+
+<Aside type="caution">
+Un fichier `.zsx` est du code — équivalent à un fichier `.zig` de la même source. Les expressions dans `zsx!{}` sont insérées dans le Zig généré. Épinglez et auditez les dépendances `.zsx` comme les dépendances Zig.
+</Aside>
+
+## Prochaines étapes
+
+<LinkCard title="Écrire votre première vue" href="/zsx/fr/guides/write-your-first-view/" description="Flux de contrôle, boucles, événements et expressions en balisage." />
+<LinkCard title="Styler votre vue" href="/zsx/fr/guides/style-your-view/" description="Utilitaires, variantes, thèmes et classes dynamiques." />

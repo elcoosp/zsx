@@ -1,15 +1,18 @@
 name: Pages
 
-# Hosted site (WP 12.4): assembles docs/ plus the two wasm modules the
-# playground/editor pages load, and deploys via GitHub Pages artifact.
+# Hosted site (WP 12.4): Astro Starlight site in site/ (mirrors glyim-docs:
+# docs-toolkit, Diataxis, EN + FR) plus the two wasm modules the
+# playground/editor pages load, deployed via GitHub Pages artifact.
 on:
   push:
     branches: [main]
     paths:
-      - "docs/**"
+      - "site/**"
+      - "!site/node_modules/**"
       - "src/wasm_hello.zig"
       - "src/wasm_editor.zig"
       - "build.zig"
+      - "build.zig.zon"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -29,16 +32,22 @@ jobs:
       - uses: mlugg/setup-zig@v2
         with:
           version: 0.17.1
-      - name: Assemble site
+      - name: Set up pnpm (packageManager pin)
+        run: corepack enable
+      - name: Build wasm modules
+        run: zig build example-wasm example-wasm-editor
+      - name: Install + build site
+        working-directory: site
         run: |
-          zig build example-wasm example-wasm-editor
-          mkdir -p _site
-          cp -R docs/. _site/
-          cp zig-out/bin/zsx-wasm-hello.wasm _site/
-          cp zig-out/bin/zsx-wasm-editor.wasm _site/
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Assemble Pages artifact (site + wasm at root)
+        run: |
+          cp zig-out/bin/zsx-wasm-hello.wasm site/dist/
+          cp zig-out/bin/zsx-wasm-editor.wasm site/dist/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: site/dist
       - id: deploy
         uses: actions/deploy-pages@v4

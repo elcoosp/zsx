@@ -1,0 +1,30 @@
+---
+title: Backends Reference
+description: Capability and maturity matrix for the dvui, nanoui, raylib, cimgui, TUI, HTML, headless, and WebAssembly backends.
+type: reference
+sidebar:
+  order: 4
+---
+
+import { Aside, LinkCard } from '@astrojs/starlight/components';
+
+All backends implement contract v1 (RFC-0002): the twelve core primitives, comptime `verifyBackend` auditing, and capability declarations. The conformance corpus (320 cases) runs against headless, TUI, HTML, dvui-stub, and nanoui-stub in CI.
+
+| Backend | Maturity | Windowing | Notes |
+|---|---|---|---|
+| dvui | Tier 1 — real builds verified (macOS/Linux) | SDL3 window | `zig build build-app-dvui -Dreal=true`; ReleaseSmall profile −24% measured |
+| headless | Reference backend | — | Scene → layout → draw list/a11y/PNG; deterministic, allocation-free render path option |
+| tui | Shipped | Terminal | ANSI cell renderer, truecolor/256/16 quantization |
+| html | Shipped | — | Inline mode default; atomic CSS opt-in; SSR + hydration anchors |
+| nanoui | Tier 2 — real macOS build verified | Native window | Stateless adapter |
+| raylib | Draw mapping verified | GLFW window | Screenshot run committed as evidence (`spec/screenshots/`) |
+| cimgui | Live frames verified | SDL3 + OpenGL3 windowed | In-process frames + windowed presentation (ADR-0013) |
+| wasm | Shipped slices | Browser/embedded host | Retained module + checker/formatter editor module |
+
+<Aside type="caution">
+Backends declare capabilities (`caps`); markup that needs an undeclared capability fails generation unless the element carries a `fallback="<tag>"`. Run `zig build support-matrix` to regenerate this matrix from source.
+</Aside>
+
+## Next steps
+
+<LinkCard title="Choose a backend" href="/zsx/guides/choose-a-backend/" description="Pick by platform and rendering needs." />

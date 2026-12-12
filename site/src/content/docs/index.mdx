@@ -1,0 +1,72 @@
+---
+title: "ZSX — JSX-style markup for Zig"
+description: "ZSX turns .zsx files into plain Zig at build time: views are written as markup, generated once, and rendered by any backend — with no runtime parser in release binaries."
+template: splash
+hero:
+  title: "ZSX Documentation"
+  tagline: A compile-time, JSX-like markup language for Zig — write views as markup, ship plain Zig.
+  image:
+    file: ../../assets/logo.svg
+    alt: "ZSX logo"
+  actions:
+    - text: Get started in one pass
+      link: /zsx/tutorials/getting-started/
+      icon: right-arrow
+    - text: Command-line reference
+      link: /zsx/reference/cli/
+      icon: external
+      variant: minimal
+---
+
+import { Badge, Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+import { DiataxisGrid, StatStrip } from '@elcoosp/docs-toolkit/components';
+
+ZSX turns `.zsx` files (Zig on the outside, `zsx!{ <markup> }` on the inside) into plain Zig at build time. There is no runtime parser in release binaries: the generated file lives in `.zig-cache` and is imported by module name. One view source drives every backend — dvui, nanoui, raylib, cimgui, TUI, HTML, headless, and WebAssembly — through a single verified backend contract.
+
+<StatStrip items={[
+  { "value": "39", "label": "components" },
+  { "value": "320", "label": "conformance cases x 5 backends" },
+  { "value": "9 KB", "label": "wasm module (gzip)" },
+  { "value": "0", "label": "runtime parsers shipped" }
+]} />
+
+## Choose your path
+
+<DiataxisGrid stagger items={[
+  {
+    "quadrant": "tutorials",
+    "title": "Build your first view",
+    "description": "Follow the golden path: scaffold a project, write markup, generate Zig, and run it.",
+    "href": "/zsx/tutorials/getting-started/"
+  },
+  {
+    "quadrant": "how-to",
+    "title": "Solve a specific task",
+    "description": "Style a view, test it, choose a backend, or ship it to the web with WebAssembly.",
+    "href": "/zsx/guides/write-your-first-view/"
+  },
+  {
+    "quadrant": "reference",
+    "title": "Look something up",
+    "description": "Consult the reference for every CLI command, component prop, diagnostic code, and backend capability.",
+    "href": "/zsx/reference/cli/"
+  },
+  {
+    "quadrant": "explanation",
+    "title": "Understand the design",
+    "description": "Read how codegen, retained mode, and the style language work under the hood.",
+    "href": "/zsx/explanation/how-codegen-works/"
+  }
+]} />
+
+## Feature highlights
+
+- **Compile-time markup** — `.zsx` files lower to plain Zig once, at build time; release binaries contain no ZSX parser.
+- **One contract, many backends** — dvui, nanoui, raylib, cimgui, TUI, HTML, headless reference backend, and wasm32.
+- **Utility styling** — a Tailwind-like class language with variants, theme tokens, dynamic classes, and atomic CSS output (RFC-0003).
+- **Retained mode** — signal-bound views with by-id updates and SSR hydration checks (RFC-0004).
+- **Full tooling** — native `zsx fmt`, `zsx check`, an LSP server, a socket inspector, visual regression, and a Testing-Library-style harness.
+
+## Next steps
+
+<LinkCard title="Getting started tutorial" href="/zsx/tutorials/getting-started/" description="Scaffold a project and render your first ZSX view end to end." />

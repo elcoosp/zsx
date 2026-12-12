@@ -1,0 +1,63 @@
+---
+title: Écrire votre première vue
+description: Utilisez les intrinsics, les composants, le flux de contrôle, les boucles et les gestionnaires d'événements pour construire une vue ZSX complète.
+type: how-to
+sidebar:
+  order: 1
+---
+
+import { Code, LinkCard } from '@astrojs/starlight/components';
+
+Ce guide présente le balisage du quotidien : intrinsics de layout, composants, expressions, `{if}`/`{for}`/`{switch}` et gestionnaires d'événements.
+
+## Intrinsics de layout et composants
+
+Les balises en minuscules sont des intrinsics de layout (`column`, `row`, `label`, `button`, `textEntry`, …). Les balises capitalisées sont des composants du registre — 39 sont livrés dans `src/lib/shadcn.zig` :
+
+<Code lang="zig" title="src/views/home.zsx" code={`pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    zsx!{
+        <column class="gap-2 p-4">
+            <Heading size={1}>Tableau de bord</Heading>
+            <row class="gap-2">
+                <Button variant="primary" on:click={ctx.refresh()}>Actualiser</Button>
+                <Badge color="blue">en direct</Badge>
+            </row>
+        </column>
+    }
+}`} />
+
+## Expressions et flux de contrôle
+
+Les accolades contiennent des expressions Zig. Les marqueurs de contrôle sont des instructions plates, pas des éléments :
+
+<Code lang="zig" title="Flux de contrôle" code={`zsx!{
+    <column>
+        {if ctx.error_message.len > 0}
+            <Banner variant="error">{ctx.error_message}</Banner>
+        {:else}
+            {for ctx.items as item}
+                <row>
+                    <label>{item.name}</label>
+                    {if item.urgent}<Badge color="red">urgent</Badge>{/if}
+                </row>
+            {/for}
+        {/if}
+    </column>
+}`} />
+
+## Événements et binding bidirectionnel
+
+Les gestionnaires prennent des expressions ; une référence de méthode nue (`on:click={ctx.save}`) devient un appel. Les entrées se lient en bidirectionnel avec `buffer={&ctx.field}` :
+
+<Code lang="zig" title="Événements" code={`zsx!{
+    <column>
+        <Input buffer={&ctx.name} placeholder="Nom" />
+        <Checkbox text="Accepter les conditions" checked={&ctx.accepted} on:change={ctx.validate()} />
+        <Button on:click={ctx.save()}>Enregistrer</Button>
+    </column>
+}`} />
+
+## Prochaines étapes
+
+<LinkCard title="Styler votre vue" href="/zsx/fr/guides/style-your-view/" description="Utilitaires, variantes, thèmes et classes dynamiques." />
+<LinkCard title="Choisir un backend" href="/zsx/fr/guides/choose-a-backend/" description="Associez chaque backend à votre cible et vos contraintes." />

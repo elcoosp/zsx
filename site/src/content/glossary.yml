@@ -1,0 +1,21 @@
+# Curated domain glossary for @elcoosp/docs-toolkit (starlight-term-glossary)
+- term: "backend contract"
+  locale: en
+  href: "/explanation/how-codegen-works/"
+  definition: "The verified interface (RFC-0002) every ZSX backend implements: twelve core primitives, comptime auditing, and declared capabilities."
+- term: "retained mode"
+  locale: en
+  href: "/explanation/retained-vs-immediate/"
+  definition: "Execution model where views bind signals to stable element IDs and patch only changed nodes instead of re-rendering the whole tree."
+- term: "signal"
+  locale: en
+  href: "/explanation/retained-vs-immediate/"
+  definition: "A reactive value cell (RFC-0004): reads subscribe the current binding context, writes notify subscribers when the value changes."
+- term: "headless backend"
+  locale: en
+  href: "/reference/backends/"
+  definition: "The reference backend: retained scene to layout to draw list, accessibility tree, and PNG — deterministic and windowless."
+- term: "zsx.cls"
+  locale: en
+  href: "/guides/style-your-view/"
+  definition: "Closed-world dynamic class composition: every candidate class is validated at generation time."

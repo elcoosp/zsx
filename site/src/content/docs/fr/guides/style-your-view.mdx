@@ -1,0 +1,48 @@
+---
+title: Styler votre vue
+description: Appliquez des classes utilitaires, des couches de variantes, des tokens de thème et des classes dynamiques validées au balisage ZSX.
+type: how-to
+sidebar:
+  order: 2
+---
+
+import { Aside, Code, LinkCard } from '@astrojs/starlight/components';
+
+Le stylage ZSX repose sur un résolveur unique partagé par le générateur, le checker et tous les backends (RFC-0003). Les classes se replient de gauche à droite — le dernier token gagne par propriété, sans cascade ni spécificité.
+
+## Utilitaires
+
+<Code lang="zig" title="Utilitaires" code={`zsx!{
+    <column class="gap-2 p-4 bg-slate-900 text-white rounded-xl">
+        <label class="text-lg font-bold">Titre</label>
+        <row class="items-center justify-between">
+            <label class="text-sm text-slate-400">Sous-titre</label>
+        </row>
+    </column>
+}`} />
+
+L'espacement suit une échelle de 4 px (`p-4` = 16 px), les couleurs la palette complète 22×11 (`bg-blue-500`), et les valeurs arbitraires (`w-[37%]`, `p-[13px]`) passent par validation.
+
+## Variantes
+
+Les préfixes de variantes superposent des styles d'état (`hover:`, `focus:`, `dark:`, `sm:`…) :
+
+<Code lang="zig" title="Variantes" code={`<Button class="bg-blue-600 hover:bg-blue-500 dark:bg-blue-800">Enregistrer</Button>`} />
+
+<Aside type="caution">
+L'empilement de variantes (`hover:dark:`) et les utilitaires de layout sous variantes sont des erreurs explicites dans cette tranche — ils font échouer la génération plutôt que de mal rendre silencieusement.
+</Aside>
+
+## Tokens de thème
+
+Les tokens se résolvent contre le thème actif : `bg-primary`, `rounded-card` et `font-display` changent quand le thème change. Les thèmes personnalisés se chargent depuis des overrides partiels `theme.zon` via `style.parseThemeZon`.
+
+## Classes dynamiques
+
+`zsx.cls` compose des classes depuis des valeurs d'exécution. Chaque chaîne candidate est validée au moment de la génération — une faute dans une branche fait échouer le build :
+
+<Code lang="zig" title="Classes dynamiques" code={`<column class={zsx.cls(.{ "p-4", .when(ctx.busy, "opacity-50"), .either(ctx.danger, "bg-red-500", "bg-blue-500") })}>`} />
+
+## Prochaines étapes
+
+<LinkCard title="Tester votre vue" href="/zsx/fr/guides/test-your-view/" description="Interrogez, interagissez et capturez sans fenêtre." />

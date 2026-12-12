@@ -1,0 +1,61 @@
+---
+title: Components Reference
+description: All 39 shipped components with their props, slots, and closed enum values, generated from the component registry.
+type: reference
+sidebar:
+  order: 2
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+Generated from `src/rt/registry.zig` — the same registry the checker enforces. Unknown props on built-in components are build errors (ZSX0013), never silent no-ops.
+
+| Component | Props | Slots | Closed enums |
+|---|---|---|---|
+| `Alert` | `variant`, `title`, `text` | `content` | `variant`: ` `, `info`, `, `, `success`, `, `, `warning`, `, `, `error`, ` ` |
+| `Badge` | `text`, `color` |  | `color`: ` `, `red`, `, `, `green`, `, `, `blue`, ` ` |
+| `Breadcrumb` | `path` |  |  |
+| `Button` | `text`, `variant` |  | `variant`: ` `, `primary`, `, `, `secondary`, `, `, `ghost`, `, `, `danger`, ` ` |
+| `Caption` | `text` |  |  |
+| `Card` |  | `content`, `header`, `body`, `footer` |  |
+| `Checkbox` | `text`, `checked` |  |  |
+| `Divider` |  |  |  |
+| `Heading` | `text`, `size`, `color` |  |  |
+| `Input` | `buffer`, `placeholder` |  |  |
+| `Label` | `text` |  |  |
+| `Link` | `text` |  |  |
+| `Pagination` | `total`, `selected` |  |  |
+| `Progress` | `value` |  |  |
+| `Section` | `title` | `content`, `header`, `body`, `footer` |  |
+| `Skeleton` | `width`, `height`, `radius` |  |  |
+| `Slider` | `value` |  |  |
+| `Switch` | `checked`, `text` |  |  |
+| `Tabs` | `labels`, `selected` | `content` |  |
+| `Textarea` | `buffer`, `placeholder` |  |  |
+| `Spacer` |  |  |  |
+| `Kbd` | `text` |  |  |
+| `Code` | `text` |  |  |
+| `AspectRatio` | `ratio` |  |  |
+| `Stack` | `direction` |  |  |
+| `Icon` | `glyph`, `label` |  |  |
+| `Grid` | `cols`, `rows` | `content` |  |
+| `Scroll` |  | `content` |  |
+| `PasswordInput` | `buffer` |  |  |
+| `NumberInput` | `buffer`, `value` |  |  |
+| `RadioGroup` | `options`, `selected` |  |  |
+| `Spinner` | `frame`, `label` |  |  |
+| `EmptyState` | `title`, `description` |  |  |
+| `Banner` | `text`, `tone` |  | `tone`: ` `, `info`, `, `, `success`, `, `, `warning`, `, `, `error`, ` ` |
+| `Select` | `options`, `selected` |  |  |
+| `Dialog` | `title` | `content` |  |
+| `Table` | `headers`, `rows` |  |  |
+| `VirtualList` | `count`, `item_height`, `scroll`, `viewport_height` |  |  |
+| `Markdown` | `text` |  |  |
+
+## Path-qualified tags
+
+Any component can be called through a namespace path (`<ui.Card>`, `<shadcn.Button>`), resolved against the view's imports — the tag itself is spliced as a dotted Zig call path, validated as identifiers per segment.
+
+## Next steps
+
+<LinkCard title="Write your first view" href="/zsx/guides/write-your-first-view/" description="Components in context: props, slots, and events." />

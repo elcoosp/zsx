@@ -1,0 +1,21 @@
+---
+title: Le langage de style
+description: RFC-0003 — les classes utilitaires se résolvent en repli gauche-droite avec dernier-token-gagne par propriété, couches de variantes et composition dynamique en monde fermé.
+type: explanation
+sidebar:
+  order: 3
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+Le langage de style (RFC-0003) fait trois choix délibérés :
+
+- **Pas de cascade.** La résolution est un repli de gauche à droite sur les tokens ; le dernier token gagne par propriété. Pas de spécificité, d'héritage ni d'ordre de feuille de style à déboguer — le style généré d'un élément est une fonction pure de sa liste de classes (plus le thème).
+- **Les variantes sont des couches, pas du texte.** `hover:`, `dark:`, `sm:` et consorts se résolvent en couches structurées sur la valeur de style. Les backends rendent ce qu'ils prennent en charge ; l'adaptateur HTML émet des classes hashées avec des règles pseudo/media, headless stocke les couches pour le changement de thème/d'état à l'exécution.
+- **Dynamique en monde fermé.** `zsx.cls` valide chaque classe candidate au moment de la *génération*. Les chaînes composées à l'exécution sont entièrement vérifiées avant que votre build ne continue, donc une faute dans une branche est une erreur de build avec suggestion — jamais un style manquant silencieux.
+
+Un seul résolveur (`src/lib/style.zig`, tables générées par `zig build gen-style-tables`) sert le générateur, le checker et les composants comptime. Les styles répétés sont internés dans une table par bloc ; le backend HTML peut émettre du CSS atomique (une classe hashée par déclaration) pour des payloads SSR qui grandissent avec les déclarations uniques, pas avec les éléments.
+
+## Prochaines étapes
+
+<LinkCard title="Styler votre vue" href="/zsx/fr/guides/style-your-view/" description="Utilitaires, variantes, tokens et zsx.cls en pratique." />

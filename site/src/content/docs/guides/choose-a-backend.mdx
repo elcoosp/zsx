@@ -1,0 +1,31 @@
+---
+title: Choose a Backend
+description: Pick between dvui, nanoui, raylib, cimgui, TUI, HTML, headless, and WebAssembly based on platform and rendering needs.
+type: how-to
+sidebar:
+  order: 4
+---
+
+import { Code, LinkCard } from '@astrojs/starlight/components';
+
+Every backend implements the same contract (RFC-0002). You switch backends by changing the adapter type passed to your view functions — view markup does not change.
+
+| Backend | Best for | Notes |
+|---|---|---|
+| `dvui` | Desktop apps (Tier 1, real windowed builds verified) | SDL3 + freetype; `zig build build-app-dvui -Dreal=true` |
+| `nanoui` | Desktop apps, macOS (Tier 2) | Real macOS build verified |
+| `raylib` | Games and simple windows | Draw-list mapping verified with a real screenshot run |
+| `cimgui` | ImGui-based tools | In-process live frames + windowed SDL3/OpenGL presentation |
+| `tui` | Terminal UIs | ANSI cell renderer over headless scenes |
+| `html` | SSR pages | Inline styles by default; atomic CSS mode opt-in |
+| `headless` | Tests, snapshots, reference semantics | Deterministic raster + a11y tree + PNG |
+| wasm | Browsers, embedded hosts | Freestanding wasm32, ~9 KB gzip |
+
+Capability lints catch views that need a feature a backend lacks: add `fallback="<tag>"` to degrade per element, or pass `--caps` to `zsx-gen` to fail the build on unsupported views.
+
+<Code lang="bash" title="Terminal" code={"zig build build-app-dvui -Dreal=true && zig build example-tui"} />
+
+## Next steps
+
+<LinkCard title="Build for the web" href="/zsx/guides/build-for-the-web/" description="HTML output and the wasm retained module." />
+<LinkCard title="Backend reference" href="/zsx/reference/backends/" description="Capability matrix per backend." />

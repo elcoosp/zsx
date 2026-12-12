@@ -1,0 +1,31 @@
+---
+title: Choisir un backend
+description: Choisissez entre dvui, nanoui, raylib, cimgui, TUI, HTML, headless et WebAssembly selon la plateforme et les besoins de rendu.
+type: how-to
+sidebar:
+  order: 4
+---
+
+import { Code, LinkCard } from '@astrojs/starlight/components';
+
+Tous les backends implémentent le même contrat (RFC-0002). Vous changez de backend en modifiant le type d'adaptateur passé à vos fonctions de vue — le balisage ne change pas.
+
+| Backend | Idéal pour | Notes |
+|---|---|---|
+| `dvui` | Applications desktop (Tier 1, builds fenêtrés réels vérifiés) | SDL3 + freetype ; `zig build build-app-dvui -Dreal=true` |
+| `nanoui` | Applications desktop, macOS (Tier 2) | Build macOS réel vérifié |
+| `raylib` | Jeux et fenêtres simples | Mapping de draw-list vérifié avec une vraie capture d'écran |
+| `cimgui` | Outils basés sur ImGui | Frames live en processus + présentation fenêtrée SDL3/OpenGL |
+| `tui` | Interfaces terminal | Rendu cellulaire ANSI sur scènes headless |
+| `html` | Pages SSR | Styles inline par défaut ; mode CSS atomique en option |
+| `headless` | Tests, snapshots, sémantique de référence | Raster déterministe + arbre a11y + PNG |
+| wasm | Navigateurs, hôtes embarqués | wasm32 freestanding, ~9 KB gzip |
+
+Les lints de capacités détectent les vues qui exigent une fonctionnalité absente d'un backend : ajoutez `fallback="<tag>"` pour dégrader par élément, ou passez `--caps` à `zsx-gen` pour faire échouer le build sur les vues non prises en charge.
+
+<Code lang="bash" title="Terminal" code={"zig build build-app-dvui -Dreal=true && zig build example-tui"} />
+
+## Prochaines étapes
+
+<LinkCard title="Construire pour le web" href="/zsx/fr/guides/build-for-the-web/" description="Sortie HTML et module wasm retained." />
+<LinkCard title="Référence des backends" href="/zsx/fr/reference/backends/" description="Matrice de capacités par backend." />

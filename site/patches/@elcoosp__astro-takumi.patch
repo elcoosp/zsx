@@ -1,0 +1,20 @@
+diff --git a/dist/hook.js b/dist/hook.js
+index 24fb61d3383ab7fd09233c87f943a953cb13919e..be62b7e1cb7d8efd986cdf460c3caeacf67fe8e6 100644
+--- a/dist/hook.js
++++ b/dist/hook.js
+@@ -84,7 +84,14 @@ export async function buildDoneHook({ logger, pages, options, dir, render, globa
+         misses++;
+         const relativeImageFile = path.relative(distPath, imageFile).replace(/\\/g, "/");
+         const imageUrl = decodeURIComponent(new URL(details.image).pathname).slice(1);
+-        if (imageUrl !== relativeImageFile) {
++        // LOCAL PATCH (zsx site): accept sub-path (base) deployments where
++        // the og URL carries the base prefix but the file is at dist root.
++        // Normalizes ".../404/index.webp" -> "404.webp" shapes too.
++        const urlNoIndex = imageUrl.replace(/\/index\.webp$/, ".webp");
++        const urlNoBase = urlNoIndex.includes("/")
++          ? urlNoIndex.slice(urlNoIndex.indexOf("/") + 1)
++          : urlNoIndex;
++        if (imageUrl !== relativeImageFile && urlNoBase !== relativeImageFile && !imageUrl.endsWith("/" + relativeImageFile)) {
+             throw new Error(`The og:image property in ${htmlFile} (${imageUrl}) does not match the generated image (${relativeImageFile}).`);
+         }
+         if (options.verbose) {

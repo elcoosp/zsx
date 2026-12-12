@@ -1,0 +1,4 @@
+node_modules/
+dist/
+.astro/
+ec.config.mjs

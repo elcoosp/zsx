@@ -1,0 +1,63 @@
+---
+title: Write Your First View
+description: Use intrinsic tags, components, control flow, loops, and event handlers to build a complete ZSX view.
+type: how-to
+sidebar:
+  order: 1
+---
+
+import { Code, LinkCard } from '@astrojs/starlight/components';
+
+This guide shows the markup you write day to day: layout intrinsics, components, expressions, `{if}`/`{for}`/`{switch}`, and event handlers.
+
+## Layout intrinsics and components
+
+Lowercase tags are layout intrinsics (`column`, `row`, `label`, `button`, `textEntry`, …). Capitalized tags are components from the registry — 39 ship in `src/lib/shadcn.zig`:
+
+<Code lang="zig" title="src/views/home.zsx" code={`pub fn view(ui: anytype, c: anytype, ctx: anytype) void {
+    zsx!{
+        <column class="gap-2 p-4">
+            <Heading size={1}>Dashboard</Heading>
+            <row class="gap-2">
+                <Button variant="primary" on:click={ctx.refresh()}>Refresh</Button>
+                <Badge color="blue">live</Badge>
+            </row>
+        </column>
+    }
+}`} />
+
+## Expressions and control flow
+
+Braces hold Zig expressions. Control markers are flat statements, not elements:
+
+<Code lang="zig" title="Control flow" code={`zsx!{
+    <column>
+        {if ctx.error_message.len > 0}
+            <Banner variant="error">{ctx.error_message}</Banner>
+        {:else}
+            {for ctx.items as item}
+                <row>
+                    <label>{item.name}</label>
+                    {if item.urgent}<Badge color="red">urgent</Badge>{/if}
+                </row>
+            {/for}
+        {/if}
+    </column>
+}`} />
+
+## Events and two-way binding
+
+Handlers take expressions; a bare method reference (`on:click={ctx.save}`) lowers to a call. Inputs bind two-way with `buffer={&ctx.field}`:
+
+<Code lang="zig" title="Events" code={`zsx!{
+    <column>
+        <Input buffer={&ctx.name} placeholder="Name" />
+        <Checkbox text="Accept terms" checked={&ctx.accepted} on:change={ctx.validate()} />
+        <Button on:click={ctx.save()}>Save</Button>
+    </column>
+}`} />
+
+## Next steps
+
+<LinkCard title="Style your view" href="/zsx/guides/style-your-view/" description="Utilities, variants, themes, and dynamic classes." />
+<LinkCard title="Choose a backend" href="/zsx/guides/choose-a-backend/" description="Map each backend to your target and constraints." />

@@ -1,0 +1,24 @@
+---
+title: Retained vs Immediate
+description: Immediate backends re-run the whole view each frame; retained views bind signals to stable element IDs and patch only what changed.
+type: explanation
+sidebar:
+  order: 2
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+ZSX has two execution models over the same view source (RFC-0004 signals).
+
+**Immediate mode** is the default: backends like dvui re-execute the view function every frame. State lives in your `ctx` struct; reads are plain field accesses. Simple, stateless, and the right fit for windowed immediate-mode toolkits.
+
+**Retained mode** (`--strategy retained`) registers bindings instead: generated code calls `bindTextById` for dynamic text holes, addressed by stable element ID rather than scene index, so bindings survive components and slots. When a signal notifies, only that node's text is rewritten — no tree re-render, no VDOM diff. Equality checks make no-op writes free, and batching collapses bursts into one notification.
+
+The same retained machinery powers SSR hydration: server HTML carries `data-id` anchors, and the client verifies the ordered id set before patching bound nodes in place.
+
+Hot reload follows ADR-0014's chosen fallback: incremental rebuild + restart with app-level persisted state, after the shared-library vtable design was spiked and rejected for fragility.
+
+## Next steps
+
+<LinkCard title="Build for the web" href="/zsx/guides/build-for-the-web/" description="Hydration and wasm in practice." />
+<LinkCard title="How codegen works" href="/zsx/explanation/how-codegen-works/" description="Where bindings come from." />

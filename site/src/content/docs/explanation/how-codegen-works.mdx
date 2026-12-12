@@ -1,0 +1,27 @@
+---
+title: How Codegen Works
+description: From .zsx markup to plain Zig — lossless segmentation, the CST parser, AST lowering, HIR, and the emitter with stable IDs and line alignment.
+type: explanation
+sidebar:
+  order: 1
+---
+
+import { LinkCard } from '@astrojs/starlight/components';
+
+ZSX is a build-time compiler with one parser. The pipeline, end to end:
+
+1. **Lossless segmentation** splits a `.zsx` file into typed, byte-exact segments (Zig code, strings, comments, `zsx!{}` blocks). Re-emission is byte-identical — editor tooling rewrites markup spans while every other byte survives.
+2. **The CST parser** (`src/rt/cst.zig`, the only parser) tokenizes markup into a span-carrying tree with error recovery: mismatched closers, unclosed tags, and stray control markers become diagnostics, never crashes. Nesting is capped at 512 (ZSX0028) so untrusted files cannot exhaust the stack.
+3. **Lowering** flattens the CST into the AST codegen consumes; **HIR** adds typed nodes, stable content-addressed IDs, and static/dynamic classification.
+4. **The emitter** writes plain builder calls. Widget IDs are `hash64(src_key, block, structural_path)` — stable across build-list reordering and across platforms (path separators normalized) — and generated lines align 1:1 with `.zsx` source lines (I1), with a `.zsxmap` VLQ source map for column-accurate diagnostic remapping.
+
+Everything outside `zsx!{}` is copied verbatim; inside, expressions splice as Zig code. That is the trust boundary: a `.zsx` file is code, like a `.zig` file.
+
+## Why no runtime parser?
+
+Release binaries contain zero ZSX runtime: the generated file is ordinary Zig, compiled by your normal `zig build`. The cost is paid once, at generation (a few ms per view), and the checker/formatter/LSP share the same front-end the generator uses, so tooling and builds cannot disagree.
+
+## Next steps
+
+<LinkCard title="Retained vs immediate" href="/zsx/explanation/retained-vs-immediate/" description="Two execution models, one view source." />
+<LinkCard title="The style language" href="/zsx/explanation/style-language/" description="Why resolution is a fold, not a cascade." />

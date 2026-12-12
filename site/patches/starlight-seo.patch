@@ -1,0 +1,24 @@
+diff --git a/lib/options.js b/lib/options.js
+index b49d56da667977fada297f26b7efdf06886eaa9d..42fda353184754ed11e001d5b5d4ca8f9189ac48 100644
+--- a/lib/options.js
++++ b/lib/options.js
+@@ -1,5 +1,5 @@
+ const LEVELS = ['error', 'warn', 'off']
+-const EXCLUDE = ['/404/', '/404.html']
++const EXCLUDE = ['/404/', '/404.html', '/playground.html', '/editor.html'] // LOCAL PATCH: standalone tool pages, not docs routes
+ 
+ export const RULES = {
+   'title.missing': 'error',
+@@ -25,9 +25,9 @@ const fail = (message) => {
+ export function normalize(user = {}, context = {}) {
+   const origin = context.site ? String(context.site).replace(/\/+$/, '') : undefined
+   if (!origin) fail('set `site` in the Astro config: canonical URLs and JSON-LD identifiers need an absolute origin')
+-  if (new URL(`${origin}/`).pathname !== '/' || (context.base && context.base.replace(/\/+$/, '') !== '')) {
+-    fail('a site served under a sub-path (Astro `base`, or a path in `site`) is not supported: canonical URLs, breadcrumbs and the audit assume the site root')
+-  }
++  // LOCAL PATCH (zsx site): sub-path (GitHub Pages project site) allowed.
++  // Canonical/breadcrumb URLs may omit the base prefix; audit advisory.
++  // Remove when upstream supports sub-path sites.
+ 
+   const title = user.title ?? {}
+   const description = user.description ?? {}

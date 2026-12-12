@@ -1,0 +1,55 @@
+---
+title: Style Your View
+description: Apply utility classes, variant layers, theme tokens, and validated dynamic classes to ZSX markup.
+type: how-to
+sidebar:
+  order: 2
+---
+
+import { Aside, Code, LinkCard } from '@astrojs/starlight/components';
+
+ZSX styling is a single resolver shared by the generator, the checker, and every backend (RFC-0003). Classes are left-to-right folds — last token wins per property, no cascade, no specificity.
+
+## Utilities
+
+<Code lang="zig" title="Utilities" code={`zsx!{
+    <column class="gap-2 p-4 bg-slate-900 text-white rounded-xl">
+        <label class="text-lg font-bold">Title</label>
+        <row class="items-center justify-between">
+            <label class="text-sm text-slate-400">Subtitle</label>
+        </row>
+    </column>
+}`} />
+
+Spacing uses a 4 px scale (`p-4` = 16 px), colors the full 22×11 palette (`bg-blue-500`), and arbitrary values (`w-[37%]`, `p-[13px]`) pass through validated.
+
+## Variants
+
+Variant prefixes layer state styles (`hover:`, `focus:`, `dark:`, `sm:`…):
+
+<Code lang="zig" title="Variants" code={`<Button class="bg-blue-600 hover:bg-blue-500 dark:bg-blue-800">Save</Button>`} />
+
+<Aside type="caution">
+Variant stacking (`hover:dark:`) and layout utilities under variants are explicit errors in this slice — they fail generation instead of silently misrendering.
+</Aside>
+
+## Theme tokens
+
+Tokens resolve against the active theme, so `bg-primary`, `rounded-card`, and `font-display` change when the theme changes:
+
+<Code lang="zig" title="Theme tokens" code={`<column class="bg-background text-foreground p-card rounded-card">
+    <label class="font-display">Tokenized</label>
+</column>`} />
+
+Custom themes load from `theme.zon` partial overrides via `style.parseThemeZon` (unknown fields are errors).
+
+## Dynamic classes
+
+`zsx.cls` composes classes from runtime values. Every candidate string is validated at generation time — a typo in any branch fails the build:
+
+<Code lang="zig" title="Dynamic classes" code={`<column class={zsx.cls(.{ "p-4", .when(ctx.busy, "opacity-50"), .either(ctx.danger, "bg-red-500", "bg-blue-500") })}>`} />
+
+## Next steps
+
+<LinkCard title="Test your view" href="/zsx/guides/test-your-view/" description="Query, interact, and snapshot without a window." />
+<LinkCard title="Style reference" href="/zsx/reference/cli/" description="CLI reference; see also the generated style-coverage matrix in the repository." />

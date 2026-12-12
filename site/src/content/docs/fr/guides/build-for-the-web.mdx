@@ -1,0 +1,37 @@
+---
+title: Construire pour le web
+description: Rendez des vues ZSX en HTML avec CSS atomique,hydratez-les avec des vues retained à ID stables, ou livrez le module wasm.
+type: how-to
+sidebar:
+  order: 5
+---
+
+import { Code, LinkCard } from '@astrojs/starlight/components';
+
+## Rendu serveur en HTML
+
+L'adaptateur HTML rend n'importe quelle vue en chaîne. Optez pour le CSS atomique pour des classes hashées par déclaration et une feuille de style triée déterministe :
+
+<Code lang="bash" title="Terminal" code={"zsx init my-site --template web && cd my-site && zig build run"} />
+
+Le template web écrit `zsx-<sha256[0..12]>.css` et le lie depuis la page générée. `zsx web serve` sert un répertoire en local avec un serveur statique protégé contre le traversal, et `zsx web build --report --max-gzip-kb N` impose des budgets de taille.
+
+## Hydratez avec des vues retained
+
+Les éléments SSR portent des ancres `data-id` stables. Le client d'hydratation DOM (`hydrate.js`) les parcourt dans l'ordre du document, vérifie l'ensemble d'IDs contre la vue retained et patche les textes liés via `textContent` uniquement :
+
+<Code lang="js" title="Hydratation" code={`const report = ZsxHydrate.hydrate(document, {
+  expectedIds: [11, 42],
+  bindings: { "42": () => signal.get() },
+});`} />
+
+## Livrez du WebAssembly
+
+<Code lang="bash" title="Terminal" code={"zig build example-wasm && zig build example-wasm-editor"} />
+
+Le module de rendu retained (9 KB gzip) expose `zsx_set_text`/`zsx_render` pour des mises à jour pilotées par l'hôte ; le module éditeur livre le vrai checker et le vrai formateur au navigateur. Les deux sont vérifiés en headless (Node) et dans Chrome.
+
+## Prochaines étapes
+
+<LinkCard title="Démarrer" href="/zsx/fr/tutorials/getting-started/" description="Revenez au chemin doré." />
+<LinkCard title="Comment fonctionne la génération" href="/zsx/fr/explanation/how-codegen-works/" description="Du balisage au Zig ordinaire, étape par étape." />

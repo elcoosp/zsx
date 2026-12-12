@@ -1,0 +1,37 @@
+---
+title: Build for the Web
+description: Render ZSX views to HTML with atomic CSS, hydrate them with stable-id retained views, or ship the wasm module.
+type: how-to
+sidebar:
+  order: 5
+---
+
+import { Code, LinkCard } from '@astrojs/starlight/components';
+
+## Server-render to HTML
+
+The HTML adapter renders any view to a string. Opt into atomic CSS for hashed per-declaration classes and a deterministic sorted stylesheet:
+
+<Code lang="bash" title="Terminal" code={"zsx init my-site --template web && cd my-site && zig build run"} />
+
+The web template writes `zsx-<sha256[0..12]>.css` and links it from the generated page. `zsx web serve` serves a directory locally with a traversal-guarded static server, and `zsx web build --report --max-gzip-kb N` enforces size budgets.
+
+## Hydrate with retained views
+
+SSR elements carry stable `data-id` anchors. The DOM hydration client (`hydrate.js`) walks them in document order, verifies the id set against the retained view, and patches bound text via `textContent` only:
+
+<Code lang="js" title="Hydration" code={`const report = ZsxHydrate.hydrate(document, {
+  expectedIds: [11, 42],
+  bindings: { "42": () => signal.get() },
+});`} />
+
+## Ship WebAssembly
+
+<Code lang="bash" title="Terminal" code={"zig build example-wasm && zig build example-wasm-editor"} />
+
+The retained-render module (9 KB gzip) exports `zsx_set_text`/`zsx_render` for host-driven updates; the editor module ships the real checker and formatter to the browser. Both are verified headlessly (Node) and in Chrome.
+
+## Next steps
+
+<LinkCard title="Getting started" href="/zsx/tutorials/getting-started/" description="Back to the golden path." />
+<LinkCard title="How codegen works" href="/zsx/explanation/how-codegen-works/" description="From markup to plain Zig, step by step." />

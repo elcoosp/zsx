@@ -28,6 +28,11 @@
   `docs/security-audit-2026-12-11.md`; trust boundary in `SECURITY.md`.
 
 ### Added
+- **Documentation site rebuilt on Astro Starlight** (mirrors glyim-docs:
+  docs-toolkit, Diataxis IA, EN + full FR mirror, Pagefind, llms.txt,
+  OG images). Lives in `site/`; Pages workflow builds it with the wasm
+  playground/editor modules. Two documented pnpm patches handle the
+  `/zsx` Pages sub-path.
 - **XL batch 11.** `theme.zon` loading (`style.parseThemeZon` partial
   overrides over a base theme, gate-tested).
 - **XL batch 10.** Generator-side unknown-class suggestions with code
