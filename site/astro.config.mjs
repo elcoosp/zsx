@@ -8,7 +8,7 @@ export default await defineDocsConfig({
   github: 'elcoosp/zsx',
   title: 'ZSX',
   logoPath: './src/assets/logo.svg',
-  favicon: '/zsx/logo.svg',
+  favicon: '/logo.svg',
   og: {
     fontFamily: 'Space Grotesk',
     monoFontFamily: 'JetBrains Mono',

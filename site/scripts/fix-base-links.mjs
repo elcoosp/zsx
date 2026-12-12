@@ -22,7 +22,12 @@ function walk(dir) {
         .join(`href="${base}/`)
         .replaceAll('src="/', `src="${base}/`)
         .split(`src="${base}${base}/`)
-        .join(`src="${base}/`);
+        .join(`src="${base}/`)
+        // Search-palette data (data-cmdk-pages JSON) carries root-relative
+        // page URLs that the client navigates to directly.
+        .replaceAll('"url":"/', `"url":"${base}/`)
+        .split(`"url":"${base}${base}/`)
+        .join(`"url":"${base}/`);
       if (fixed !== html) {
         rewritten++;
         writeFileSync(full, fixed);
