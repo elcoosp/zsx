@@ -32,11 +32,19 @@ remaining items are documented with their expected impact.
   and re-reads/hashes only changed files. The checker pass inside
   `zsx-gen` is kept deliberately: it is the F7 unknown-prop/enum build
   gate and the ZSX0009 suggestion source (~30% of gen time).
-- **PNG stored-deflate** (deterministic by design): ~5 ms / 1.9 MB at
-  800×600. Documented trade-off in ADR-0011.
-- HIR deps/a11y copying on deep trees, checker suppression O(W²) on
-  warning-heavy files: code-evident, unmeasured; revisit with profiles
-  if deep-tree workloads matter.
+- **PNG stored-deflate** — **FIXED** (follow-up): `std.compress.flate`
+  at a fixed level; byte-identical across processes (verified via
+  cross-process sha256 + python zlib). Visual baselines 77 KB → ~0.8 KB.
+  Decoder is std's decompressor (reads legacy stored baselines too).
+  ADR-0011 amended.
+- **HIR deps / checker suppression** — **MEASURED + FIXED** (follow-up):
+  HIR chain builds measure linear (~0.44 µs/node to depth 400) — dep
+  sets are tiny; propagation now appends borrowed slices (no per-add
+  linear dedupe scan, no double-dupe). Checker suppression rewritten:
+  directives precomputed once per block + in-place compaction filter
+  (was per-warning source rescans + `orderedRemove` memmoves); measured
+  per-warning cost now flat (~19–25 µs dominated by `suggestClass`)
+  instead of growing with warning count.
 
 ## Already sound (measured)
 

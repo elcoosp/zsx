@@ -223,3 +223,28 @@ test "raster: identical draw lists produce identical PNG bytes" {
     try std.testing.expectEqualSlices(u8, a, b);
     try std.testing.expect(a.len > 60);
 }
+
+test "raster: PNG compression is deterministic and actually compresses (audit)" {
+    const a = std.testing.allocator;
+    var c = try Canvas.init(a, 64, 48);
+    defer c.deinit(a);
+    var y: u32 = 0;
+    while (y < 48) : (y += 1) {
+        var x: u32 = 0;
+        while (x < 64) : (x += 1) {
+            const i = (@as(usize, y) * 64 + x) * 4;
+            c.pixels[i] = @intCast(x * 4);
+            c.pixels[i + 1] = @intCast(y * 5);
+            c.pixels[i + 2] = 128;
+            c.pixels[i + 3] = 255;
+        }
+    }
+    const png1 = try c.toPng(a);
+    defer a.free(png1);
+    const png2 = try c.toPng(a);
+    defer a.free(png2);
+    try std.testing.expectEqualSlices(u8, png1, png2);
+    // Stored-block encoding of this frame is 12,398 bytes; deflate must
+    // beat it comfortably (gradient rows are highly redundant).
+    try std.testing.expect(png1.len < 6000);
+}

@@ -31,14 +31,18 @@ CPU SIMD or floating-point fast-math. Drawing is clipped to an intersected
 
 Text and images are data: `GlyphSource` returns alpha bitmaps and `Image`
 borrows RGBA8 pixels. The rasterizer never loads fonts or files. `toPng`
-emits a valid PNG (8-bit RGBA, filter 0) using stored deflate blocks and
-CRC32/Adler32, which is intentionally uncompressed but reproducible.
+emits a valid PNG (8-bit RGBA, filter 0) with CRC32/Adler32. (Amendment
+2026-12-12: deflate blocks are now compressed via `std.compress.flate`
+at a fixed level — a pure function of the input bytes, verified
+byte-identical across processes, so reproducibility is unchanged while
+PNGs shrink ~100×. The visual decoder uses std's decompressor, which
+also reads legacy stored-block baselines.)
 
 ## Consequences
 
 - Positive: same draw list → same bytes on every OS; tests need no GPU or
   window; headless and golden pipelines share one renderer.
-- Negative: 4×4 coverage is coarse for very thin shapes; stored deflate makes
-  PNGs larger than zlib-compressed output.
+- Negative: 4×4 coverage is coarse for very thin shapes.
 - Follow-up: general paths, gradients, four-sided borders, transforms,
-  sub-pixel text, compressed PNG and the headless draw-list IR (WP 4.5).
+  sub-pixel text and the headless draw-list IR (WP 4.5). (Compressed PNG
+  landed 2026-12-12 per the amendment above.)

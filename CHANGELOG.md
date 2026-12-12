@@ -3,6 +3,11 @@
 ## Unreleased
 
 ### Performance
+- **PNG compression + measured-residual fixes.** `toPng` now emits
+  deterministic zlib/deflate (visual baselines ~100x smaller, still
+  byte-reproducible; decoder accepts legacy stored PNGs). Checker
+  suppression is O(W) (precomputed directives + compaction); HIR dep
+  propagation no longer dupes/scans per add.
 - **Perf residuals closed.** Single-writer codegen emitter (deep-nesting
   generation ~25x), remap diagnostic cache, batched `zsx-gen` (one
   process per project), stat-first `zsx watch` polling.

@@ -9,7 +9,7 @@
 //! red over a dimmed original) and an HTML report (`Report.toHtml`) embedding
 //! baseline/actual/diff PNGs — the artifact CI attaches on failure.
 //!
-//! Baselines are PNGs written by `raster.Canvas.toPng` (stored deflate,
+//! Baselines are PNGs written by `raster.Canvas.toPng` (deterministic deflate,
 //! filter 0), so `decodePng` only needs to reverse that exact subset and
 //! rejects anything else loudly instead of comparing garbage.
 //!
@@ -129,7 +129,9 @@ pub const DecodedPng = struct {
 };
 
 /// Decode a PNG in the exact subset `raster.Canvas.toPng` emits (8-bit RGBA,
-/// filter 0, stored deflate blocks). Anything else is `error.UnsupportedPng`.
+/// filter 0, zlib/deflate — any deflate block type via std's decompressor,
+/// so older stored-block baselines also decode). Anything else is
+/// `error.UnsupportedPng`.
 pub fn decodePng(a: std.mem.Allocator, png: []const u8) !DecodedPng {
     if (png.len < 8 or !std.mem.eql(u8, png[0..8], "\x89PNG\r\n\x1a\n")) return error.UnsupportedPng;
     var width: u32 = 0;
@@ -159,7 +161,7 @@ pub fn decodePng(a: std.mem.Allocator, png: []const u8) !DecodedPng {
     }
     if (!saw_iend or width == 0) return error.UnsupportedPng;
 
-    const raw = try inflateStored(a, idat.items);
+    const raw = try inflateZlib(a, idat.items);
     defer a.free(raw);
     const row_bytes = @as(usize, width) * 4;
     if (raw.len != (@as(usize, height) * (row_bytes + 1))) return error.UnsupportedPng;
@@ -174,28 +176,25 @@ pub fn decodePng(a: std.mem.Allocator, png: []const u8) !DecodedPng {
     return .{ .canvas = canvas };
 }
 
-fn inflateStored(a: std.mem.Allocator, zlib: []const u8) ![]u8 {
+fn inflateZlib(a: std.mem.Allocator, zlib: []const u8) ![]u8 {
     if (zlib.len < 2 or zlib[0] != 0x78) return error.UnsupportedPng;
-    var out = std.array_list.Managed(u8).init(a);
-    errdefer out.deinit();
-    var pos: usize = 2;
+    var reader = std.Io.Reader.fixed(zlib);
+    var decomp = std.compress.flate.Decompress.init(&reader, .zlib, &.{});
+    var aw = std.Io.Writer.Allocating.init(a);
+    errdefer aw.deinit();
+    // Chunked drain with an output cap (zip-bomb guard): std's test suite
+    // uses the same stream loop shape.
+    var total: usize = 0;
     while (true) {
-        if (pos >= zlib.len) return error.UnsupportedPng;
-        const header = zlib[pos];
-        pos += 1;
-        const is_final = header & 1;
-        if ((header >> 1) & 3 != 0) return error.UnsupportedPng; // stored only
-        if (pos + 4 > zlib.len) return error.UnsupportedPng;
-        const len = std.mem.readInt(u16, zlib[pos..][0..2], .little);
-        const nlen = std.mem.readInt(u16, zlib[pos + 2 ..][0..2], .little);
-        pos += 4;
-        if (len != ~nlen) return error.UnsupportedPng;
-        if (pos + len > zlib.len) return error.UnsupportedPng;
-        try out.appendSlice(zlib[pos .. pos + len]);
-        pos += len;
-        if (is_final != 0) break;
+        const n = decomp.reader.stream(&aw.writer, .limited(1 << 20)) catch |e| switch (e) {
+            error.EndOfStream => break,
+            else => return error.UnsupportedPng,
+        };
+        total += n;
+        if (total > 64 * 1024 * 1024) return error.UnsupportedPng;
+        if (n == 0) break;
     }
-    return out.toOwnedSlice();
+    return aw.toOwnedSlice();
 }
 
 pub fn sha256Hex(a: std.mem.Allocator, bytes: []const u8) ![]u8 {

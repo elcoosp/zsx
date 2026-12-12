@@ -8,9 +8,11 @@
 //! Rendering is byte-deterministic: no clocks, randomness, threads, SIMD
 //! fast-paths or platform text stacks. Text and images enter through caller
 //! data (a glyph source / RGBA image), so the same draw list produces the same
-//! pixels on every OS. `toPng` writes an uncompressed but valid PNG stream
-//! (stored deflate blocks); compression changes bytes, not semantics, and is
-//! deliberately deferred so the first slice is reproducible.
+//! pixels on every OS. `toPng` writes a compressed PNG stream (zlib/deflate
+//! via `std.compress.flate` at a fixed level): the compressor is a pure
+//! function of its input bytes, so output stays byte-identical across runs
+//! and platforms — verified by test (audit follow-up; stored blocks were
+//! the v1 trade-off, see ADR-0011).
 //!
 //! Implemented: clear, rect/rrect fill, rrect stroke, soft shadow, image blit,
 //! glyph text, clip intersection and reset. Deferred: general paths, gradients,
@@ -404,7 +406,7 @@ pub const Canvas = struct {
         }
     }
 
-    /// Encode as PNG (8-bit RGBA, filter 0, stored deflate blocks).
+    /// Encode as PNG (8-bit RGBA, filter 0, deterministic zlib/deflate).
     pub fn toPng(self: *const Canvas, a: std.mem.Allocator) ![]u8 {
         var raw = std.array_list.Managed(u8).init(a);
         defer raw.deinit();
@@ -415,7 +417,7 @@ pub const Canvas = struct {
             const start = @as(usize, y) * self.width * 4;
             try raw.appendSlice(self.pixels[start .. start + @as(usize, self.width) * 4]);
         }
-        const zlib = try zlibStored(a, raw.items);
+        const zlib = try zlibCompress(a, raw.items);
         defer a.free(zlib);
 
         var w = std.Io.Writer.Allocating.init(a);
@@ -450,29 +452,18 @@ fn writeChunk(w: *std.Io.Writer, kind: *const [4]u8, data: []const u8) !void {
     try w.writeAll(&crc_buf);
 }
 
-fn zlibStored(a: std.mem.Allocator, data: []const u8) ![]u8 {
-    var out = std.array_list.Managed(u8).init(a);
-    errdefer out.deinit();
-    try out.appendSlice(&.{ 0x78, 0x01 });
-    var offset: usize = 0;
-    while (true) {
-        const n = @min(@as(usize, 0xffff), data.len - offset);
-        const final: u8 = @intFromBool(offset + n == data.len);
-        try out.append(final);
-        var len_buf: [2]u8 = undefined;
-        std.mem.writeInt(u16, &len_buf, @intCast(n), .little);
-        try out.appendSlice(&len_buf);
-        var nlen: u16 = @intCast(n);
-        nlen = ~nlen;
-        std.mem.writeInt(u16, &len_buf, nlen, .little);
-        try out.appendSlice(&len_buf);
-        try out.appendSlice(data[offset .. offset + n]);
-        offset += n;
-        if (offset == data.len) break;
-    }
-    var adler: [4]u8 = undefined;
-    std.mem.writeInt(u32, &adler, std.hash.Adler32.hash(data), .big);
-    try out.appendSlice(&adler);
+/// Deterministic zlib compression via std's flate compressor at a fixed
+/// level. Single-threaded, fixed parameters, no hash-seed or clock inputs:
+/// identical bytes in => identical bytes out, on every platform.
+fn zlibCompress(a: std.mem.Allocator, data: []const u8) ![]u8 {
+    var out = std.Io.Writer.Allocating.init(a);
+    defer out.deinit();
+    try out.ensureTotalCapacity(16);
+    const work = try a.alloc(u8, std.compress.flate.max_window_len);
+    defer a.free(work);
+    var comp = try std.compress.flate.Compress.init(&out.writer, work, .zlib, .default);
+    try comp.writer.writeAll(data);
+    try comp.finish();
     return out.toOwnedSlice();
 }
 

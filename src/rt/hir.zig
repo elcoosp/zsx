@@ -456,7 +456,7 @@ fn allStatic(nodes: []const Node) bool {
 
 fn depsWithProps(a: std.mem.Allocator, nodes: []const Node, props: []const Prop) ![]const []const u8 {
     var list = std.array_list.Managed([]const u8).init(a);
-    for (nodes) |n| for (n.deps) |d| try addDep(a, &list, d);
+    for (nodes) |n| for (n.deps) |d| try list.append(d); // borrowed; finishDeps sorts/dedupes
     for (props) |p| switch (p.value) {
         .expression => |v| try addDepsFromExpr(a, &list, v),
         else => {},
@@ -466,7 +466,7 @@ fn depsWithProps(a: std.mem.Allocator, nodes: []const Node, props: []const Prop)
 
 fn depsWithExprs(a: std.mem.Allocator, nodes: []const Node, exprs: []const []const u8) ![]const []const u8 {
     var list = std.array_list.Managed([]const u8).init(a);
-    for (nodes) |n| for (n.deps) |d| try addDep(a, &list, d);
+    for (nodes) |n| for (n.deps) |d| try list.append(d); // borrowed; finishDeps sorts/dedupes
     for (exprs) |e| try addDepsFromExpr(a, &list, e);
     return finishDeps(&list);
 }
@@ -480,7 +480,7 @@ fn finishDeps(list: *std.array_list.Managed([]const u8)) ![]const []const u8 {
 fn collectDeps(a: std.mem.Allocator, nodes: []const Node) ![]const []const u8 {
     var list = std.array_list.Managed([]const u8).init(a);
     for (nodes) |n| {
-        for (n.deps) |d| try addDep(a, &list, d);
+        for (n.deps) |d| try list.append(d); // borrowed; deduped below
         switch (n.kind) {
             .intrinsic => |in| for (in.props) |p| switch (p.value) {
                 .expression => |v| try addDepsFromExpr(a, &list, v),
@@ -496,11 +496,6 @@ fn collectDeps(a: std.mem.Allocator, nodes: []const Node) ![]const []const u8 {
     std.mem.sort([]const u8, list.items, {}, lessThan);
     dedupe(&list);
     return list.toOwnedSlice();
-}
-
-fn addDep(a: std.mem.Allocator, list: *std.array_list.Managed([]const u8), dep: []const u8) !void {
-    for (list.items) |d| if (std.mem.eql(u8, d, dep)) return;
-    try list.append(try a.dupe(u8, dep));
 }
 
 fn addDepsFromExpr(a: std.mem.Allocator, list: *std.array_list.Managed([]const u8), expr: []const u8) !void {
@@ -525,7 +520,7 @@ fn addDepsFromExpr(a: std.mem.Allocator, list: *std.array_list.Managed([]const u
             try path.appendSlice(z[id.loc.start..id.loc.end]);
             j += 2;
         }
-        try addDep(a, list, try path.toOwnedSlice());
+        try list.append(try path.toOwnedSlice()); // owned; deduped by finishDeps/collectDeps
         i = j;
     }
 }

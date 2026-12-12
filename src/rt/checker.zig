@@ -49,6 +49,9 @@ pub const render = @import("render.zig");
 /// A11y tree in the IR + lints (WP 4.8): roles/names/states from HIR, and the
 /// `ZSX0025`–`ZSX0027` warnings the checker emits under `check_lints`.
 pub const a11y = @import("a11y.zig");
+/// Re-exported so tooling consumers reach HIR through this barrel
+/// (one-file-one-module: see `diag` above).
+pub const hir = @import("hir.zig");
 const style = @import("style.zig");
 const registry = @import("registry.zig");
 
@@ -111,14 +114,19 @@ pub fn checkSource(a: std.mem.Allocator, source: []const u8, src_name: []const u
         try checkMarkup(a, markup, block.start + 5, idx, src_name, block_opts, list);
     }
     // `// zsx-ignore ZSX0020[, …]` on the line directly above `zsx!{`
-    // suppresses matching warnings for that block.
-    var i = first;
-    while (i < list.count()) {
-        const d = list.items.items[i];
-        if (d.severity == .warning and ignoredByDirective(source, blocks, d.offset, d.code)) {
-            _ = list.items.orderedRemove(i);
-        } else i += 1;
+    // suppresses matching warnings for that block. Directives are parsed
+    // once per block up front (audit: rescanning source lines per warning
+    // plus orderedRemove memmoves made warning-heavy files O(W^2)).
+    const suppressions = try parseSuppressions(a, source, blocks);
+    var read_i = first;
+    var write_i = first;
+    while (read_i < list.count()) : (read_i += 1) {
+        const d = list.items.items[read_i];
+        if (d.severity == .warning and isSuppressed(suppressions, d.offset, d.code)) continue;
+        if (write_i != read_i) list.items.items[write_i] = d;
+        write_i += 1;
     }
+    list.items.shrinkRetainingCapacity(write_i);
     if (opts.check_zig_syntax) {
         try checkZigSyntax(a, source, blocks, idx, src_name, list);
     }
@@ -151,21 +159,48 @@ fn checkZigSyntax(a: std.mem.Allocator, source: []const u8, blocks: []const prep
     }
 }
 
-fn ignoredByDirective(source: []const u8, blocks: []const preprocess.Block, off: usize, code: diag.Code) bool {
+const Suppression = struct {
+    block_start: usize,
+    block_end: usize,
+    /// Numeric ZSXnnnn codes and/or code names (`unknown-class`), either
+    /// form suppresses (legacy behavior of `ignoredByDirective`).
+    codes: []const u16,
+    names: []const []const u8,
+};
+
+fn parseSuppressions(a: std.mem.Allocator, source: []const u8, blocks: []const preprocess.Block) ![]Suppression {
+    var out = std.array_list.Managed(Suppression).init(a);
     for (blocks) |b| {
-        if (off < b.start or off >= b.end) continue;
         const line_start = if (std.mem.lastIndexOfScalar(u8, source[0..b.start], '\n')) |nl| nl + 1 else 0;
-        if (line_start == 0) return false;
+        if (line_start == 0) continue;
         const prev_end = line_start - 1;
         const prev_start = if (std.mem.lastIndexOfScalar(u8, source[0..prev_end], '\n')) |nl| nl + 1 else 0;
         const line = std.mem.trim(u8, source[prev_start..prev_end], " \t\r");
-        if (!std.mem.startsWith(u8, line, "// zsx-ignore")) return false;
+        if (!std.mem.startsWith(u8, line, "// zsx-ignore")) continue;
+        var codes = std.array_list.Managed(u16).init(a);
+        var names = std.array_list.Managed([]const u8).init(a);
         var it = std.mem.tokenizeAny(u8, line["// zsx-ignore".len..], " ,\t");
         while (it.next()) |tok| {
             if (std.mem.startsWith(u8, tok, "ZSX")) {
                 const n = std.fmt.parseInt(u16, tok[3..], 10) catch continue;
-                if (n == code.number()) return true;
-            } else if (std.mem.eql(u8, tok, code.name())) return true;
+                try codes.append(n);
+            } else {
+                try names.append(tok);
+            }
+        }
+        try out.append(.{ .block_start = b.start, .block_end = b.end, .codes = try codes.toOwnedSlice(), .names = try names.toOwnedSlice() });
+    }
+    return out.toOwnedSlice();
+}
+
+fn isSuppressed(suppressions: []const Suppression, off: usize, code: diag.Code) bool {
+    for (suppressions) |sup| {
+        if (off < sup.block_start or off >= sup.block_end) continue;
+        for (sup.codes) |n| {
+            if (n == code.number()) return true;
+        }
+        for (sup.names) |name| {
+            if (std.mem.eql(u8, name, code.name())) return true;
         }
         return false;
     }
