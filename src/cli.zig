@@ -775,7 +775,7 @@ fn runWatch(init: std.process.Init, rest: []const []const u8, dev_mode: bool) !v
             continue;
         }
 
-        const current = try snapshot(ta, io, dir, paths.items);
+        const current = try snapshot(ta, io, dir, paths.items, old);
         const changes = try watch.diff(ta, old, current);
         if (first) {
             const line = try std.fmt.allocPrint(a, "{s}: watching {d} file(s), interval {d}ms\n", .{ watch_name, current.len, interval_ms });
@@ -813,11 +813,33 @@ fn runWatch(init: std.process.Init, rest: []const []const u8, dev_mode: bool) !v
     }
 }
 
-fn snapshot(a: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, paths: []const []const u8) ![]watch.Entry {
+fn snapshot(a: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, paths: []const []const u8, old: []const watch.Entry) ![]watch.Entry {
     var entries = std.array_list.Managed(watch.Entry).init(a);
     for (paths) |path| {
-        const src = dir.readFileAlloc(io, path, a, .limited(max_file_bytes)) catch continue;
-        try entries.append(.{ .path = path, .hash = watch.fingerprint(src) });
+        // Stat-first (audit): reuse the previous hash when mtime+size are
+        // unchanged instead of re-reading every file on every poll.
+        const st = dir.statFile(io, path, .{}) catch continue;
+        const mtime_ns: i64 = @intCast(st.mtime.toNanoseconds());
+        var hash: ?u64 = null;
+        // `old` is sorted by path (sortEntries); binary search it.
+        var lo: usize = 0;
+        var hi: usize = old.len;
+        while (lo < hi) {
+            const mid = lo + (hi - lo) / 2;
+            switch (std.mem.order(u8, old[mid].path, path)) {
+                .lt => lo = mid + 1,
+                .gt => hi = mid,
+                .eq => {
+                    if (old[mid].mtime_ns == mtime_ns and old[mid].size == st.size) hash = old[mid].hash;
+                    break;
+                },
+            }
+        }
+        const h = hash orelse blk: {
+            const src = dir.readFileAlloc(io, path, a, .limited(max_file_bytes)) catch continue;
+            break :blk watch.fingerprint(src);
+        };
+        try entries.append(.{ .path = path, .hash = h, .mtime_ns = mtime_ns, .size = st.size });
     }
     watch.sortEntries(entries.items);
     return entries.toOwnedSlice();
@@ -826,7 +848,7 @@ fn snapshot(a: std.mem.Allocator, io: std.Io, dir: std.Io.Dir, paths: []const []
 fn cloneEntries(a: std.mem.Allocator, entries: []const watch.Entry) ![]watch.Entry {
     const out = try a.alloc(watch.Entry, entries.len);
     for (entries, 0..) |entry, i| {
-        out[i] = .{ .path = try a.dupe(u8, entry.path), .hash = entry.hash };
+        out[i] = .{ .path = try a.dupe(u8, entry.path), .hash = entry.hash, .mtime_ns = entry.mtime_ns, .size = entry.size };
     }
     return out;
 }

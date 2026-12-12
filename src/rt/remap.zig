@@ -17,6 +17,19 @@ pub const Location = struct {
     col: usize,
 };
 
+/// Single-entry memo for `rewriteDiagnostics` (audit: per-diagnostic
+/// rereads of the generated file, `.zsxmap`, VLQ decode, and source frame
+/// made error storms O(errors x file); compiler output groups errors by
+/// file, so the last file wins almost always).
+const Cache = struct {
+    generated_path: []const u8 = "",
+    source: []const u8 = "",
+    points: []const sourcemap.Point = &.{},
+    has_points: bool = false,
+    frame_source: []const u8 = "",
+    frame_bytes: ?[]const u8 = null,
+};
+
 /// Read the generated file's trailing header. Returns null for ordinary Zig
 /// files (including the adapter/runtime sources) so the caller leaves them
 /// untouched.
@@ -41,22 +54,31 @@ fn mapPath(a: std.mem.Allocator, generated_path: []const u8) ![]const u8 {
     return std.fmt.allocPrint(a, "{s}{c}{s}.zsxmap", .{ dir, std.fs.path.sep, stem });
 }
 
-fn mappedPosition(a: std.mem.Allocator, io: std.Io, generated_path: []const u8, gen_line: usize, gen_col: usize) !?Location {
-    const source = try generatedSource(a, io, generated_path) orelse return null;
-    const mp = try mapPath(a, generated_path);
-    const map_bytes = std.Io.Dir.cwd().readFileAlloc(io, mp, a, .limited(max_file_bytes)) catch
-        return .{ .source = source, .line = gen_line, .col = gen_col };
-
-    const parsed = std.json.parseFromSlice(std.json.Value, a, map_bytes, .{}) catch
-        return .{ .source = source, .line = gen_line, .col = gen_col };
-    const obj = parsed.value.object;
-    const vlq = if (obj.get("mappings")) |v| switch (v) {
-        .string => |s| s,
-        else => return .{ .source = source, .line = gen_line, .col = gen_col },
-    } else return .{ .source = source, .line = gen_line, .col = gen_col };
-
-    const points = sourcemap.decodeMappings(a, vlq) catch
-        return .{ .source = source, .line = gen_line, .col = gen_col };
+fn mappedPosition(a: std.mem.Allocator, io: std.Io, generated_path: []const u8, gen_line: usize, gen_col: usize, cache: *Cache) !?Location {
+    const source = blk: {
+        if (std.mem.eql(u8, cache.generated_path, generated_path)) break :blk cache.source;
+        const fresh = try generatedSource(a, io, generated_path) orelse return null;
+        cache.generated_path = generated_path;
+        cache.source = fresh;
+        cache.points = undefined;
+        cache.has_points = false;
+        break :blk fresh;
+    };
+    if (!cache.has_points) {
+        const mp = try mapPath(a, generated_path);
+        const map_bytes = std.Io.Dir.cwd().readFileAlloc(io, mp, a, .limited(max_file_bytes)) catch
+            return .{ .source = source, .line = gen_line, .col = gen_col };
+        const parsed = std.json.parseFromSlice(std.json.Value, a, map_bytes, .{}) catch
+            return .{ .source = source, .line = gen_line, .col = gen_col };
+        const vlq = if (parsed.value.object.get("mappings")) |v| switch (v) {
+            .string => |str| str,
+            else => return .{ .source = source, .line = gen_line, .col = gen_col },
+        } else return .{ .source = source, .line = gen_line, .col = gen_col };
+        cache.points = sourcemap.decodeMappings(a, vlq) catch
+            return .{ .source = source, .line = gen_line, .col = gen_col };
+        cache.has_points = true;
+    }
+    const points = cache.points;
     for (points) |p| {
         if (p.generated_line == gen_line) {
             // `.zsxmap` columns are 0-based; diagnostics are 1-based.
@@ -133,7 +155,7 @@ fn appendGutter(out: *std.array_list.Managed(u8), width: usize, number: ?usize) 
 /// A `.zsx` code frame using the same layout as `render.zig`: context lines,
 /// right-aligned numbers, and one caret. Returns null when the source cannot
 /// be read (e.g. the snippet lives in a deleted temp dir).
-fn renderFrame(a: std.mem.Allocator, io: std.Io, loc: Location, context: usize) !?[]const u8 {
+fn renderFrame(a: std.mem.Allocator, io: std.Io, loc: Location, context: usize, cache: *Cache) !?[]const u8 {
     // Audit F11: the source path comes from a comment in a generated file
     // (attacker-influencable). Only render frames for sources inside the
     // current tree — never leak arbitrary local files into logs/terminal.
@@ -141,9 +163,17 @@ fn renderFrame(a: std.mem.Allocator, io: std.Io, loc: Location, context: usize) 
     var cwd_buf: [4096]u8 = undefined;
     const cwd_len = cwd.realPath(io, &cwd_buf) catch return null;
     const canonical_cwd = cwd_buf[0..cwd_len];
-    const canonical_src = cwd.realPathFileAlloc(io, loc.source, a) catch return null;
-    if (!std.mem.startsWith(u8, canonical_src, canonical_cwd)) return null;
-    const src = cwd.readFileAlloc(io, canonical_src, a, .limited(max_file_bytes)) catch return null;
+    const src = blk: {
+        if (cache.frame_bytes) |b| {
+            if (std.mem.eql(u8, cache.frame_source, loc.source)) break :blk b;
+        }
+        const canonical_src = cwd.realPathFileAlloc(io, loc.source, a) catch return null;
+        if (!std.mem.startsWith(u8, canonical_src, canonical_cwd)) return null;
+        const bytes = cwd.readFileAlloc(io, canonical_src, a, .limited(max_file_bytes)) catch return null;
+        cache.frame_source = loc.source;
+        cache.frame_bytes = bytes;
+        break :blk bytes;
+    };
     var lines = std.array_list.Managed([]const u8).init(a);
     var it = std.mem.splitScalar(u8, src, '\n');
     while (it.next()) |line| {
@@ -202,6 +232,7 @@ pub fn rewriteDiagnostics(a: std.mem.Allocator, io: std.Io, input: []const u8) !
     while (it.next()) |line| try lines.append(line);
 
     var out = std.array_list.Managed(u8).init(a);
+    var cache = Cache{};
     var first = true;
     var i: usize = 0;
     while (i < lines.items.len) : (i += 1) {
@@ -216,12 +247,12 @@ pub fn rewriteDiagnostics(a: std.mem.Allocator, io: std.Io, input: []const u8) !
             try out.appendSlice(line);
             continue;
         }
-        const loc = try mappedPosition(a, io, p.path, p.line, p.col) orelse {
+        const loc = try mappedPosition(a, io, p.path, p.line, p.col, &cache) orelse {
             try out.appendSlice(line);
             continue;
         };
         try out.print("{s}:{d}:{d}{s}", .{ loc.source, loc.line, loc.col, p.tail });
-        const frame = if (p.is_error) try renderFrame(a, io, loc, 1) else null;
+        const frame = if (p.is_error) try renderFrame(a, io, loc, 1, &cache) else null;
         if (frame) |f| {
             try out.append('\n');
             try out.appendSlice(f);

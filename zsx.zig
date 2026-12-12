@@ -344,9 +344,13 @@ fn addViewsFrom(b: *std.Build, opts: Options, gen_path: std.Build.LazyPath, shad
 
     const paths = resolvePaths(b, opts);
     const views = b.allocator.alloc(View, paths.len) catch @panic("OOM");
+    // One batched generator process for all views (audit: per-view process
+    // spawn dominated build time on many-view projects). Job groups repeat
+    // --input/--output/--map/--src-name/--file-index/--strategy per file;
+    // zig step caching still skips the whole step when nothing changed.
+    const run = b.addRunArtifact(gen_exe);
     for (paths, 0..) |rv, idx| {
         const path = rv.path;
-        const run = b.addRunArtifact(gen_exe);
         run.addArg("--input");
         run.addFileArg(b.path(path));
         run.addArg("--output");

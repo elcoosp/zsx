@@ -10,6 +10,10 @@ const std = @import("std");
 pub const Entry = struct {
     path: []const u8,
     hash: u64,
+    /// Stat snapshot for the watch mtime/size fast path (audit): unchanged
+    /// stat reuses `hash` without re-reading the file. Zero = unknown.
+    mtime_ns: i64 = 0,
+    size: u64 = 0,
 };
 
 pub const Kind = enum { added, modified, removed };

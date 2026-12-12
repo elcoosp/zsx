@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Performance
+- **Perf residuals closed.** Single-writer codegen emitter (deep-nesting
+  generation ~25x), remap diagnostic cache, batched `zsx-gen` (one
+  process per project), stat-first `zsx watch` polling.
 - **Performance audit remediation.** Generation quadratic eliminated
   (gen_10k 814 ms → 28 ms), many-blocks preprocess ~800×, formatter
   O(n²) → linear (fmt_16k ~324 ms → 4.9 ms), `suggestClass` ~8×,

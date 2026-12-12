@@ -2,15 +2,15 @@
   "schema": 1,
   "metric": "wall_ns",
   "cases": {
-    "gen_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 154874, "ns": 2782625, "mb_per_s": 21.30 },
-    "gen_playground": { "input_lines": 59, "input_bytes": 2099, "output_bytes": 11439, "ns": 52792, "mb_per_s": 37.92 },
-    "gen_manyblocks": { "input_lines": 6400, "input_bytes": 568518, "output_bytes": 980656, "ns": 8218291, "mb_per_s": 65.97 },
-    "fmt_16k": { "input_lines": 16000, "input_bytes": 992158, "output_bytes": 992158, "ns": 4898708, "mb_per_s": 193.15 },
-    "gen_10k": { "input_lines": 10000, "input_bytes": 620158, "output_bytes": 1544492, "ns": 29417917, "mb_per_s": 20.10 },
-    "check_1k": { "input_lines": 1000, "input_bytes": 62158, "diagnostics": 0, "ns": 829042, "mb_per_s": 71.50 },
-    "fmt_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 62158, "ns": 282958, "mb_per_s": 209.50 },
-    "render_1k": { "input_lines": 1000, "input_bytes": 60558, "output_bytes": 57202, "ns": 461792, "mb_per_s": 125.06 },
-    "lossless_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 62158, "ns": 32459, "mb_per_s": 1826.26 },
-    "reparse_5k": { "input_lines": 5000, "input_bytes": 310158, "output_bytes": 310159, "ns": 162125, "mb_per_s": 1824.45 }
+    "gen_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 154874, "ns": 2748750, "mb_per_s": 21.57 },
+    "gen_playground": { "input_lines": 59, "input_bytes": 2099, "output_bytes": 11439, "ns": 51750, "mb_per_s": 38.68 },
+    "gen_manyblocks": { "input_lines": 6400, "input_bytes": 568518, "output_bytes": 980656, "ns": 8009292, "mb_per_s": 67.69 },
+    "fmt_16k": { "input_lines": 16000, "input_bytes": 992158, "output_bytes": 992158, "ns": 4914125, "mb_per_s": 192.55 },
+    "gen_10k": { "input_lines": 10000, "input_bytes": 620158, "output_bytes": 1544492, "ns": 27544042, "mb_per_s": 21.47 },
+    "check_1k": { "input_lines": 1000, "input_bytes": 62158, "diagnostics": 0, "ns": 848500, "mb_per_s": 69.86 },
+    "fmt_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 62158, "ns": 288041, "mb_per_s": 205.80 },
+    "render_1k": { "input_lines": 1000, "input_bytes": 60558, "output_bytes": 57202, "ns": 451000, "mb_per_s": 128.05 },
+    "lossless_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 62158, "ns": 32708, "mb_per_s": 1812.35 },
+    "reparse_5k": { "input_lines": 5000, "input_bytes": 310158, "output_bytes": 310159, "ns": 164417, "mb_per_s": 1799.02 }
   }
 }

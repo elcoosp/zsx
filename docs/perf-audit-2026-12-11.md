@@ -19,17 +19,19 @@ remaining items are documented with their expected impact.
 
 ## Remaining (documented, with expected impact)
 
-- **Codegen string copying per nesting level** (`emitElement`/`mark`/
-  `buildBody` re-copy child output): deep-nesting generation copies
-  O(depth × output). Flat generation is linear post-fix; a single-writer
-  emitter refactor is the fix (≈5–10× on depth-200 inputs). The 512
-  depth cap bounds the worst case.
-- **Remap per-diagnostic rereads** (generated file + map + VLQ decode per
-  error): error storms are O(errors × file). Fix: per-path memoization.
-- **Build/watch duplication**: one `zsx-gen` process per view (cached by
-  zig steps) and a full checker pass duplicated inside `zsx-gen`;
-  `zsx watch` rehashes every `.zsx` per poll. Fixes: batched gen,
-  shared CST parse, mtime pre-filter.
+- **Codegen string copying per nesting level** — **FIXED** (follow-up):
+  emitter refactored to a single shared sink (`Emitter.body`, swapped only
+  for slot bodies); `EmitResult` carries just `next_id`. Depth-200
+  generation ~17 ms → ~0.7 ms; goldens byte-identical.
+- **Remap per-diagnostic rereads** — **FIXED** (follow-up): single-entry
+  memo (generated path → source + decoded points + frame bytes) threaded
+  through `rewriteDiagnostics`; error storms are now O(file + errors).
+- **Build/watch duplication** — **FIXED** (follow-up): `zsx-gen` accepts
+  repeated job groups and `addViews` runs **one batched process** for all
+  views (zig step caching retained); `zsx watch` stats first (mtime+size)
+  and re-reads/hashes only changed files. The checker pass inside
+  `zsx-gen` is kept deliberately: it is the F7 unknown-prop/enum build
+  gate and the ZSX0009 suggestion source (~30% of gen time).
 - **PNG stored-deflate** (deterministic by design): ~5 ms / 1.9 MB at
   800×600. Documented trade-off in ADR-0011.
 - HIR deps/a11y copying on deep trees, checker suppression O(W²) on
