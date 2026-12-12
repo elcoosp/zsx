@@ -1,0 +1,53 @@
+diff --git a/src/config/components/Banner.astro b/src/config/components/Banner.astro
+index 50e717656afadb79166a12f92df75e6feedf01c5..38e14d15e106696b7b1245d90ae57e1ad608c7e0 100644
+--- a/src/config/components/Banner.astro
++++ b/src/config/components/Banner.astro
+@@ -30,9 +30,12 @@ try {
+       const locale = Astro.currentLocale;
+       const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+       const localePrefix = locale ? `/${locale}` : '';
+-      const versionLabel = latest.data.title.startsWith('v')
+-        ? latest.data.title
+-        : `v${latest.data.title}`;
++      const verMatch = String(latest.data.title).match(/(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/);
++      const versionLabel = verMatch
++        ? `v${verMatch[1]}`
++        : latest.data.title.startsWith('v')
++          ? latest.data.title
++          : `v${latest.data.title}`;
+ 
+       latestReleaseAnnouncement = {
+         id: 'latest-release',
+diff --git a/src/config/components/Search.astro b/src/config/components/Search.astro
+index 6bb75a728d66cba35feea2befd5d2129845173b4..50056abc92cf8443cdd434d35aea58a425f920ff 100644
+--- a/src/config/components/Search.astro
++++ b/src/config/components/Search.astro
+@@ -88,7 +88,7 @@ const sitePages = allDocs
+       if (knownNonRootLocales.has(firstSeg)) return false;
+     }
+     const stripped = hasLocalePrefix ? id.replace(new RegExp(`^${currentLocale}/?`), '') : id;
+-    return stripped !== '' && stripped !== 'index';
++    return stripped !== '' && stripped !== 'index' && stripped !== '404';
+   })
+   .map((entry) => {
+     const cleanId = entry.id.replace(/\.(md|mdx)$/, '').replace(/(^|\/)index$/, '');
+@@ -130,10 +130,16 @@ if (validReleases.length > 0) {
+   });
+   for (const rel of validReleases) {
+     const d = rel.data;
+-    const rawVer = String(d.version || d.title || d.slug).replace(/^[\[v]+|\]+$/g, '').trim();
++    const rawTitle = String(d.version || d.title || d.slug);
++    // Keep-a-changelog headings like "[0.4.0] — 2026-11-14" may arrive
++    // unsplit (em-dash) or bracketed: extract the version token instead of
++    // trimming bracket characters, which produced labels like "v0.1.0]".
++    const verMatch = rawTitle.match(/(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)/);
++    const rawVer = verMatch ? verMatch[1] : rawTitle.replace(/^[\[v]+|\]+$/g, '').trim();
+     const verLabel = /^\d/.test(rawVer) ? `v${rawVer}` : rawVer;
+-    const dateStr = d.date
+-      ? new Date(d.date).toLocaleDateString(currentLocale || 'en', { year: 'numeric', month: 'short', day: 'numeric' })
++    const isoDate = d.date ?? rawTitle.match(/(\d{4}-\d{2}-\d{2})/)?.[1];
++    const dateStr = isoDate
++      ? new Date(isoDate).toLocaleDateString(currentLocale || 'en', { year: 'numeric', month: 'short', day: 'numeric' })
+       : '';
+     sitePages.push({
+       title: dateStr ? `${verLabel} — ${dateStr}` : verLabel,

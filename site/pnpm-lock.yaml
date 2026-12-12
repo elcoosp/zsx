@@ -164,6 +164,7 @@ settings:
 
 patchedDependencies:
   '@elcoosp/astro-takumi': 5db384eec52e9029aa19236486415a9beeb49ca81119b23a601a0cc9fbf94ebb
+  '@elcoosp/docs-toolkit': 5583b61f2fa185eeb87680335cddac12fc4b8924b17fcea39915338a6292a9d6
   starlight-seo: ae87e0ffdf9da9195a8438f79769c5c477e848316836c8a7ca4dffa1499d3e99
 
 importers:
@@ -175,7 +176,7 @@ importers:
         version: 0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.12)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
       '@elcoosp/docs-toolkit':
         specifier: ^1.8.0
-        version: 1.8.0(@astrojs/markdown-satteri@0.5.0)(@astrojs/starlight@0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.12)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(@expressive-code/core@0.44.4)(@types/node@26.6.12)(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.12)(yaml@2.9.1))(csstype@3.2.4)(playwright@1.66.0)(supports-color@10.2.2)
+        version: 1.8.0(patch_hash=5583b61f2fa185eeb87680335cddac12fc4b8924b17fcea39915338a6292a9d6)(@astrojs/markdown-satteri@0.5.0)(@astrojs/starlight@0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.12)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(@expressive-code/core@0.44.4)(@types/node@26.6.12)(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.12)(yaml@2.9.1))(csstype@3.2.4)(playwright@1.66.0)(supports-color@10.2.2)
       '@fontsource-variable/space-grotesk':
         specifier: ^5.3.0
         version: 5.3.1
@@ -3698,7 +3699,7 @@ snapshots:
       - csstype
       - preact
 
-  '@elcoosp/docs-toolkit@1.8.0(@astrojs/markdown-satteri@0.5.0)(@astrojs/starlight@0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.12)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(@expressive-code/core@0.44.4)(@types/node@26.6.12)(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.12)(yaml@2.9.1))(csstype@3.2.4)(playwright@1.66.0)(supports-color@10.2.2)':
+  '@elcoosp/docs-toolkit@1.8.0(patch_hash=5583b61f2fa185eeb87680335cddac12fc4b8924b17fcea39915338a6292a9d6)(@astrojs/markdown-satteri@0.5.0)(@astrojs/starlight@0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.12)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3))(@expressive-code/core@0.44.4)(@types/node@26.6.12)(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.12)(yaml@2.9.1))(csstype@3.2.4)(playwright@1.66.0)(supports-color@10.2.2)':
     dependencies:
       '@astrojs/starlight': 0.43.3(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(astro@7.5.0(@astrojs/markdown-remark@7.4.0(supports-color@10.2.2))(@types/node@26.6.12)(yaml@2.9.1))(supports-color@10.2.2)(typescript@6.0.3)
       '@elcoosp/astro-takumi': 2.2.0(patch_hash=5db384eec52e9029aa19236486415a9beeb49ca81119b23a601a0cc9fbf94ebb)(csstype@3.2.4)(linkedom@0.18.15)
