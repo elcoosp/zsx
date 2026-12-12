@@ -7,8 +7,8 @@ export default await defineDocsConfig({
   base: '/zsx',
   github: 'elcoosp/zsx',
   title: 'ZSX',
-  logoPath: './src/assets/logo.svg',
-  favicon: '/logo.svg',
+  logoPath: './src/assets/logo.png',
+  favicon: '/logo.png',
   og: {
     fontFamily: 'Space Grotesk',
     monoFontFamily: 'JetBrains Mono',
@@ -37,13 +37,13 @@ export default await defineDocsConfig({
   },
   extraStarlight: {
     logo: {
-      src: './src/assets/logo.svg',
+      src: './src/assets/logo.png',
       alt: 'ZSX',
     },
     head: [
       {
         tag: 'link',
-        attrs: { rel: 'icon', type: 'image/svg+xml', href: '/zsx/logo.svg' },
+        attrs: { rel: 'icon', type: 'image/png', href: '/zsx/logo.png' },
       },
     ],
   },
