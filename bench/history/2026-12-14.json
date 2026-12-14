@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "metric": "wall_ns",
+  "cases": {
+    "gen_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 154874, "ns": 7378376, "mb_per_s": 8.03 },
+    "gen_playground": { "input_lines": 59, "input_bytes": 2099, "output_bytes": 11439, "ns": 168167, "mb_per_s": 11.90 },
+    "gen_manyblocks": { "input_lines": 6400, "input_bytes": 568518, "output_bytes": 980656, "ns": 22952819, "mb_per_s": 23.62 },
+    "fmt_16k": { "input_lines": 16000, "input_bytes": 992158, "output_bytes": 992158, "ns": 16760771, "mb_per_s": 56.45 },
+    "gen_10k": { "input_lines": 10000, "input_bytes": 620158, "output_bytes": 1544492, "ns": 69152736, "mb_per_s": 8.55 },
+    "check_1k": { "input_lines": 1000, "input_bytes": 62158, "diagnostics": 0, "ns": 3030072, "mb_per_s": 19.56 },
+    "fmt_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 62158, "ns": 981562, "mb_per_s": 60.39 },
+    "render_1k": { "input_lines": 1000, "input_bytes": 60558, "output_bytes": 57202, "ns": 1486365, "mb_per_s": 38.85 },
+    "lossless_1k": { "input_lines": 1000, "input_bytes": 62158, "output_bytes": 62158, "ns": 55526, "mb_per_s": 1067.58 },
+    "reparse_5k": { "input_lines": 5000, "input_bytes": 310158, "output_bytes": 310159, "ns": 297493, "mb_per_s": 994.27 }
+  }
+}
